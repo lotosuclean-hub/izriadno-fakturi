@@ -989,6 +989,46 @@
   </div>
 
   <!-- ========================================== -->
+  <!-- MODAL: DOCUMENT PHOTO PREVIEW (LIGHTBOX)   -->
+  <!-- ========================================== -->
+  <div id="modal-view-document" class="hidden fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-3 md:p-6" onclick="closeDocPreviewDirect()">
+    <div class="relative max-w-4xl w-full max-h-[92vh] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden" onclick="event.stopPropagation()">
+      
+      <!-- Modal Header -->
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
+        <div class="flex items-center gap-2.5 truncate">
+          <span class="text-xl">🔍</span>
+          <div class="truncate">
+            <h3 id="doc-preview-title" class="font-bold text-sm md:text-base text-white truncate">Преглед на документ</h3>
+            <p id="doc-preview-meta" class="text-[11px] text-slate-400">Зареждане на данни...</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <a id="doc-preview-external" href="#" target="_blank" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors" title="Отвори в нов таб">
+            <span>↗</span> <span class="hidden sm:inline">Нов таб</span>
+          </a>
+          <button onclick="closeDocPreviewDirect()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center text-sm font-bold transition-colors">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <!-- Modal Body (Image or PDF) -->
+      <div class="flex-1 overflow-auto p-4 flex items-center justify-center bg-slate-950/40 min-h-[300px]">
+        <img id="doc-preview-img" src="" alt="Фактура" class="max-h-[72vh] w-auto max-w-full rounded-xl object-contain shadow-2xl hidden" />
+        <div id="doc-preview-pdf" class="hidden text-center p-8 space-y-4">
+          <span class="text-6xl">📑</span>
+          <p class="text-sm font-semibold text-white">Този документ е в PDF формат.</p>
+          <a id="doc-preview-pdf-link" href="#" target="_blank" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg transition-all">
+            <span>📄</span> Отвори PDF файла
+          </a>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ========================================== -->
   <!-- JAVASCRIPT LOGIC                           -->
   <!-- ========================================== -->
   <script>
@@ -1485,6 +1525,41 @@
       }
     }
 
+    // Document Preview Functions
+    function openDocPreview(docId, origName, fileSize, uploadedAt, mimeType) {
+      const modal = document.getElementById('modal-view-document');
+      const title = document.getElementById('doc-preview-title');
+      const meta = document.getElementById('doc-preview-meta');
+      const img = document.getElementById('doc-preview-img');
+      const pdfBox = document.getElementById('doc-preview-pdf');
+      const pdfLink = document.getElementById('doc-preview-pdf-link');
+      const extLink = document.getElementById('doc-preview-external');
+
+      const fileUrl = `/api/documents/${docId}/view`;
+      title.innerText = origName;
+      meta.innerText = `${(fileSize / 1024).toFixed(0)} KB • ${uploadedAt}`;
+      extLink.href = fileUrl;
+
+      if (mimeType && mimeType.includes('pdf')) {
+        img.classList.add('hidden');
+        pdfBox.classList.remove('hidden');
+        pdfLink.href = fileUrl;
+      } else {
+        pdfBox.classList.add('hidden');
+        img.src = fileUrl;
+        img.classList.remove('hidden');
+      }
+
+      modal.classList.remove('hidden');
+    }
+
+    function closeDocPreviewDirect() {
+      const modal = document.getElementById('modal-view-document');
+      if (modal) modal.classList.add('hidden');
+      const img = document.getElementById('doc-preview-img');
+      if (img) img.src = '';
+    }
+
     async function deleteDoc(docId) {
       if (!confirm('Сигурни ли сте, че искате да премахнете този документ от папката?')) {
         return;
@@ -1524,20 +1599,29 @@
           if (STATE.documents.length === 0) {
             mobList.innerHTML = `<div class="p-3 rounded-xl bg-slate-800/40 text-[11px] text-slate-500 text-center">Все още няма заснети фактури в папката.</div>`;
           } else {
-            mobList.innerHTML = STATE.documents.map(d => `
-              <div class="bg-slate-800/70 p-2.5 rounded-xl flex items-center justify-between border border-slate-700/50 gap-2">
-                <div class="flex items-center gap-2 overflow-hidden flex-1">
+            mobList.innerHTML = STATE.documents.map(d => {
+              const safeName = (d.original_name || 'Документ').replace(/'/g, "\\'");
+              const timeStr = `${new Date(d.uploaded_at).toLocaleDateString('bg-BG')} ${new Date(d.uploaded_at).toLocaleTimeString('bg-BG', {hour:'2-digit', minute:'2-digit'})}`;
+              return `
+              <div class="bg-slate-800/70 p-2.5 rounded-xl flex items-center justify-between border border-slate-700/50 gap-2 hover:border-indigo-500/50 transition-colors">
+                <div onclick="openDocPreview(${d.id}, '${safeName}', ${d.file_size}, '${timeStr}', '${d.mime_type || ''}')" class="flex items-center gap-2 overflow-hidden flex-1 cursor-pointer">
                   <span class="text-base">${d.mime_type && d.mime_type.includes('pdf') ? '📑' : '📷'}</span>
                   <div class="truncate">
-                    <p class="font-medium text-white text-[11px] truncate">${d.original_name}</p>
-                    <p class="text-[9px] text-slate-400">${new Date(d.uploaded_at).toLocaleDateString('bg-BG')} ${new Date(d.uploaded_at).toLocaleTimeString('bg-BG', {hour:'2-digit', minute:'2-digit'})} • ${(d.file_size / 1024).toFixed(0)} KB</p>
+                    <p class="font-medium text-white text-[11px] truncate hover:text-indigo-300 transition-colors">${d.original_name}</p>
+                    <p class="text-[9px] text-slate-400">${timeStr} • ${(d.file_size / 1024).toFixed(0)} KB</p>
                   </div>
                 </div>
-                <button onclick="deleteDoc(${d.id})" class="px-2 py-1 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/30 text-[10px] font-semibold flex items-center gap-1 transition-all active:scale-95 shrink-0" title="Премахни документа">
-                  <span>🗑️</span> Премахни
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button onclick="openDocPreview(${d.id}, '${safeName}', ${d.file_size}, '${timeStr}', '${d.mime_type || ''}')" class="px-2 py-1 rounded-lg bg-slate-700/70 hover:bg-slate-600 text-slate-200 border border-slate-600 text-[10px] font-semibold flex items-center gap-1 transition-all active:scale-95" title="Преглед на снимката">
+                    <span>🔍</span> Преглед
+                  </button>
+                  <button onclick="deleteDoc(${d.id})" class="px-2 py-1 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/30 text-[10px] font-semibold flex items-center gap-1 transition-all active:scale-95" title="Премахни документа">
+                    <span>🗑️</span>
+                  </button>
+                </div>
               </div>
-            `).join('');
+            `;
+            }).join('');
           }
         }
 
@@ -1547,22 +1631,28 @@
           if (STATE.documents.length === 0) {
             accTable.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">Все още няма качени файлове за този месец.</p>`;
           } else {
-            accTable.innerHTML = STATE.documents.map(d => `
+            accTable.innerHTML = STATE.documents.map(d => {
+              const safeName = (d.original_name || 'Документ').replace(/'/g, "\\'");
+              const timeStr = `${new Date(d.uploaded_at).toLocaleString('bg-BG', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}`;
+              return `
               <div class="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-center justify-between text-xs gap-3 hover:border-slate-700 transition-colors">
-                <div class="flex items-center gap-2.5 truncate flex-1">
+                <div onclick="openDocPreview(${d.id}, '${safeName}', ${d.file_size}, '${timeStr}', '${d.mime_type || ''}')" class="flex items-center gap-2.5 truncate flex-1 cursor-pointer">
                   <span class="text-sm">${d.mime_type && d.mime_type.includes('pdf') ? '📑' : '📷'}</span>
-                  <span class="text-white font-medium truncate">${d.original_name}</span>
+                  <span class="text-white font-medium truncate hover:text-indigo-300 transition-colors">${d.original_name}</span>
                   <span class="text-[10px] text-slate-400 shrink-0">(${(d.file_size / 1024).toFixed(0)} KB)</span>
-                  <span class="text-[10px] text-slate-500 shrink-0">${new Date(d.uploaded_at).toLocaleString('bg-BG', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}</span>
+                  <span class="text-[10px] text-slate-500 shrink-0">${timeStr}</span>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                  <span class="text-[10px] text-emerald-400 font-mono bg-emerald-950/60 border border-emerald-500/20 px-2 py-0.5 rounded">Качен</span>
+                  <button onclick="openDocPreview(${d.id}, '${safeName}', ${d.file_size}, '${timeStr}', '${d.mime_type || ''}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95" title="Преглед на документа">
+                    <span>🔍</span> Преглед
+                  </button>
                   <button onclick="deleteDoc(${d.id})" class="px-2.5 py-1 rounded-lg bg-rose-950/40 hover:bg-rose-900/70 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95" title="Премахни от папката">
                     <span>🗑️</span> Премахни
                   </button>
                 </div>
               </div>
-            `).join('');
+            `;
+            }).join('');
           }
         }
       } catch (err) {

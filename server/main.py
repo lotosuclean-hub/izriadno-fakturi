@@ -407,6 +407,23 @@ def delete_document(doc_id: int):
         "batch_id": batch_id
     }
 
+# ----------------- View / Download Document File -----------------
+@app.get("/api/documents/{doc_id}/view")
+def view_document_file(doc_id: int):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, filename, original_name, file_path, mime_type FROM documents WHERE id = ?", (doc_id,))
+    doc = c.fetchone()
+    conn.close()
+    if not doc or not os.path.exists(doc["file_path"]):
+        raise HTTPException(status_code=404, detail="Файлът не е намерен на сървъра")
+    
+    return FileResponse(
+        doc["file_path"],
+        media_type=doc["mime_type"] or "image/jpeg",
+        filename=doc["original_name"]
+    )
+
 # ----------------- Submit Batch for Processing -----------------
 @app.post("/api/batches/{batch_id}/submit")
 def submit_batch(batch_id: int):
