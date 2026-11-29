@@ -1,0 +1,1626 @@
+<!DOCTYPE html>
+<html lang="bg" class="h-full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Изрядно - Счетоводна Платформа</title>
+  <link rel="manifest" href="/static/manifest.json">
+  <meta name="theme-color" content="#0f172a">
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .phone-shadow {
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4), 0 0 0 12px #1e293b, 0 0 0 16px #334155;
+    }
+    @keyframes pulse-subtle {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.03); opacity: 0.95; }
+    }
+    .btn-camera-pulse {
+      animation: pulse-subtle 2.5s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-full font-sans antialiased p-3 md:p-6 flex flex-col justify-between">
+
+  <!-- ========================================== -->
+  <!-- TOP APP HEADER                             -->
+  <!-- ========================================== -->
+  <header class="max-w-6xl w-full mx-auto mb-6 bg-slate-900/90 border border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4 shadow-xl backdrop-blur-md">
+    <div class="flex items-center gap-3 cursor-pointer" onclick="showLandingPage()">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-emerald-500 flex items-center justify-center font-bold text-white text-lg shadow-md">
+        И
+      </div>
+      <div>
+        <h1 class="font-bold text-base md:text-lg leading-tight text-white">Изрядно</h1>
+        <p class="text-[11px] text-slate-400">Автоматизация за счетоводен софтуер</p>
+      </div>
+    </div>
+
+    <!-- Logged In State (Shows only when logged in) -->
+    <div id="nav-user-actions" class="hidden flex items-center gap-3">
+      <div class="flex items-center gap-2 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
+        <span id="nav-user-icon" class="text-sm">👤</span>
+        <div>
+          <span id="nav-user-name" class="font-bold text-white block leading-tight">Счетоводител</span>
+          <span id="nav-user-role" class="text-[10px] text-slate-400">Кантора „Експерт“</span>
+        </div>
+      </div>
+      <button onclick="logout()" class="px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1 transition-colors" title="Изход от профила">
+        <span>🚪</span> Изход
+      </button>
+    </div>
+  </header>
+
+  <!-- ========================================== -->
+  <!-- MAIN WORKSPACE                             -->
+  <!-- ========================================== -->
+  <main class="max-w-6xl w-full mx-auto flex-1">
+
+    <!-- ========================================== -->
+    <!-- VIEW 0: INITIAL LANDING / WELCOME PAGE     -->
+    <!-- ========================================== -->
+    <section id="view-landing" class="flex flex-col items-center justify-center min-h-[60vh] py-12 text-center">
+      <div class="max-w-2xl mx-auto space-y-8">
+        
+        <!-- Main Minimal Headline -->
+        <div class="space-y-4">
+          <div class="w-16 h-16 rounded-3xl bg-gradient-to-tr from-indigo-600 to-emerald-500 flex items-center justify-center font-bold text-white text-3xl shadow-2xl mx-auto mb-4">
+            И
+          </div>
+          <h2 class="text-3xl md:text-5xl font-black text-white tracking-tight leading-tight">
+            Автоматично заснемане и импорт на фактури <span class="bg-gradient-to-r from-emerald-400 to-teal-300 bg-clip-text text-transparent">в счетоводен софтуер</span>
+          </h2>
+        </div>
+
+        <!-- Clean Action Buttons (Only Login & Registration) -->
+        <div class="flex flex-wrap items-center justify-center gap-4 pt-4">
+          <button onclick="openLoginModal()" class="px-8 py-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:brightness-110 text-white font-bold text-sm md:text-base shadow-xl flex items-center gap-2.5 transition-all active:scale-95">
+            <span>🔑</span> ВХОД В СИСТЕМАТА
+          </button>
+          <button onclick="openRegisterModal()" class="px-8 py-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 hover:border-slate-600 font-bold text-sm md:text-base shadow-lg flex items-center gap-2.5 transition-all active:scale-95">
+            <span>📝</span> РЕГИСТРАЦИЯ
+          </button>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- VIEW 1: EMPLOYEE MOBILE VIEW               -->
+    <!-- ========================================== -->
+    <section id="view-mobile" class="flex flex-col items-center justify-center py-2">
+      <div class="text-center mb-3">
+        <span class="inline-block px-3 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 mb-1">
+          Режим „Защитен служител“ (Без папки)
+        </span>
+        <p class="text-xs text-slate-400">Служителят само заснема и качва директно в защитения облак.</p>
+      </div>
+
+      <!-- Smartphone Frame -->
+      <div class="w-full max-w-[360px] h-[660px] bg-slate-900 rounded-[44px] phone-shadow flex flex-col overflow-hidden relative border border-slate-700">
+        <!-- Dynamic Island Notch -->
+        <div class="h-6 bg-slate-950 flex items-center justify-center pt-1 z-30">
+          <div class="w-24 h-3.5 bg-black rounded-full flex items-center justify-end px-3">
+            <div class="w-1.5 h-1.5 rounded-full bg-blue-900/80"></div>
+          </div>
+        </div>
+
+        <!-- Phone Header -->
+        <div class="px-5 py-3.5 bg-slate-800/90 border-b border-slate-700/60 flex items-center justify-between">
+          <div>
+            <span id="mobile-header-location" class="text-[10px] uppercase font-bold tracking-wider text-emerald-400">Обект 1 • София, Дружба</span>
+            <h2 id="mobile-header-company" class="text-base font-bold text-white leading-tight">ЛОТОС Ю ЕООД</h2>
+          </div>
+          <button id="mobile-btn-lock" onclick="lockMobileScreen()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-2.5 py-1 rounded-xl transition-colors flex items-center gap-1" title="Смени обект / заключи">
+            <span>🔒</span> Изход
+          </button>
+        </div>
+
+        <!-- STATE A: PIN LOGIN KEYPAD SCREEN (When locked) -->
+        <div id="mobile-pin-screen" class="hidden flex-1 p-6 flex flex-col justify-between overflow-y-auto">
+          <div class="text-center pt-2">
+            <div class="w-14 h-14 rounded-2xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl mx-auto mb-3 shadow-inner">
+              🔑
+            </div>
+            <h3 class="text-base font-bold text-white">Вход за служител</h3>
+            <p class="text-xs text-slate-400 mt-1">Въведете 4-цифрения ПИН код на Вашия обект</p>
+          </div>
+
+          <!-- PIN Display Dots / Input -->
+          <div class="my-4 flex flex-col items-center">
+            <div class="flex items-center gap-3 mb-2">
+              <span id="pin-dot-1" class="w-4 h-4 rounded-full border-2 border-slate-600 bg-slate-800 transition-all"></span>
+              <span id="pin-dot-2" class="w-4 h-4 rounded-full border-2 border-slate-600 bg-slate-800 transition-all"></span>
+              <span id="pin-dot-3" class="w-4 h-4 rounded-full border-2 border-slate-600 bg-slate-800 transition-all"></span>
+              <span id="pin-dot-4" class="w-4 h-4 rounded-full border-2 border-slate-600 bg-slate-800 transition-all"></span>
+            </div>
+            <p id="mobile-pin-error" class="hidden text-xs text-rose-400 font-semibold mt-1">Грешен ПИН код. Опитайте отново.</p>
+          </div>
+
+          <!-- Numeric Keypad -->
+          <div class="grid grid-cols-3 gap-2.5 max-w-[240px] mx-auto w-full pb-2">
+            <button onclick="pressPinDigit('1')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">1</button>
+            <button onclick="pressPinDigit('2')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">2</button>
+            <button onclick="pressPinDigit('3')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">3</button>
+            <button onclick="pressPinDigit('4')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">4</button>
+            <button onclick="pressPinDigit('5')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">5</button>
+            <button onclick="pressPinDigit('6')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">6</button>
+            <button onclick="pressPinDigit('7')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">7</button>
+            <button onclick="pressPinDigit('8')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">8</button>
+            <button onclick="pressPinDigit('9')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">9</button>
+            <button onclick="clearPinDigits()" class="h-12 rounded-2xl bg-slate-800/40 hover:bg-slate-800 text-xs font-semibold text-slate-400 transition-all active:scale-95">Изчисти</button>
+            <button onclick="pressPinDigit('0')" class="h-12 rounded-2xl bg-slate-800/80 hover:bg-slate-700 text-lg font-bold text-white transition-all active:scale-95">0</button>
+            <button onclick="submitPinLogin()" class="h-12 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-sm font-bold text-white shadow transition-all active:scale-95">Вход</button>
+          </div>
+
+          <p class="text-[10px] text-slate-500 text-center">ПИН кодът се предоставя от счетоводителя на фирмата.</p>
+        </div>
+
+        <!-- STATE B: CAMERA CAPTURE BODY (When logged in) -->
+        <div id="mobile-camera-screen" class="flex-1 p-5 flex flex-col justify-between overflow-y-auto">
+          
+          <!-- Month Banner -->
+          <div class="bg-indigo-950/40 border border-indigo-500/30 rounded-2xl p-3 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <span class="text-xl">📅</span>
+              <div>
+                <p class="text-xs font-semibold text-white">Период: Ноември 2026</p>
+                <p class="text-[10px] text-slate-400">Качени в облака: <strong id="mobile-doc-counter" class="text-emerald-400">-- документа</strong></p>
+              </div>
+            </div>
+            <span class="text-[10px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-semibold">Активен</span>
+          </div>
+
+          <!-- Big Foolproof Camera Shutter Button -->
+          <div class="my-auto py-4 flex flex-col items-center text-center">
+            <!-- Native Phone Camera Trigger Hidden Input -->
+            <input type="file" id="mobile-camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleNativeUpload(this, 'employee')">
+            <input type="file" id="mobile-gallery-input" accept="image/*" class="hidden" onchange="handleNativeUpload(this, 'employee')">
+
+            <button onclick="document.getElementById('mobile-camera-input').click()" class="btn-camera-pulse w-44 h-44 rounded-full bg-gradient-to-tr from-emerald-600 via-teal-500 to-indigo-600 p-1.5 shadow-2xl hover:scale-105 active:scale-95 transition-all flex items-center justify-center group cursor-pointer">
+              <div class="w-full h-full rounded-full bg-slate-900 flex flex-col items-center justify-center gap-2 border-2 border-emerald-400/50 group-hover:bg-slate-800 transition-colors">
+                <span class="text-5xl group-hover:scale-110 transition-transform">📷</span>
+                <span class="text-xs font-black tracking-wider uppercase text-emerald-400">ЗАСНЕМИ ФАКТУРА</span>
+                <span class="text-[9px] text-slate-400">1 докосване</span>
+              </div>
+            </button>
+
+            <!-- Secondary Gallery Action -->
+            <button onclick="document.getElementById('mobile-gallery-input').click()" class="mt-4 text-[11px] text-slate-400 hover:text-slate-200 transition-colors flex items-center gap-1.5">
+              <span>🖼️</span> Избери от галерията
+            </button>
+          </div>
+
+          <!-- Mobile Upload Status Toast -->
+          <div id="mobile-upload-feedback" class="hidden bg-emerald-950/80 border border-emerald-500/60 p-3 rounded-2xl flex items-center gap-3 animate-fade-in shadow-lg">
+            <div class="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-400 text-sm font-bold shrink-0">
+              ✓
+            </div>
+            <div class="overflow-hidden">
+              <p id="mobile-feedback-title" class="font-bold text-xs text-white truncate">Снимката е качена в облака!</p>
+              <p class="text-[10px] text-slate-300">Записана в сигурното хранилище</p>
+            </div>
+          </div>
+
+          <!-- Recent Uploads Mini List -->
+          <div class="space-y-1.5 pt-2">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Последни заснети документи:</p>
+            <div id="mobile-recent-list" class="space-y-1.5">
+              <div class="bg-slate-800/60 p-2 rounded-xl flex items-center justify-between border border-slate-700/40 text-xs">
+                <span class="text-slate-400 text-[11px]">Зареждане на документи...</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Phone Home Notch -->
+        <div class="h-6 bg-slate-950 flex items-center justify-center">
+          <div class="w-32 h-1 bg-slate-600 rounded-full"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- VIEW 2: ACCOUNTANT PORTAL VIEW             -->
+    <!-- ========================================== -->
+    <section id="view-accountant" class="hidden space-y-6">
+      
+      <!-- Top Bar: Company Selector & Settings -->
+      <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 flex flex-wrap items-center justify-between gap-4 shadow-xl">
+        <div class="flex items-center gap-4">
+          <div class="w-12 h-12 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl font-bold">
+            🏢
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 id="acc-portal-comp-name" class="text-lg font-bold text-white">ЛОТОС Ю ЕООД</h2>
+              <span id="acc-portal-comp-uic" class="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full font-mono border border-slate-700">ЕИК 131333961</span>
+              <button onclick="openEditCompanyModal()" class="ml-2 text-xs text-indigo-400 hover:text-indigo-300 bg-indigo-950/60 border border-indigo-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium">
+                <span>✏️</span> Редактирай фирмата
+              </button>
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5">МОЛ: <span id="acc-portal-comp-mol" class="text-slate-300">Юлия Станева</span> • IBAN: <span id="acc-portal-comp-iban" class="font-mono text-slate-300">BG62STSA...</span></p>
+          </div>
+        </div>
+
+        <!-- Object Selector Tabs & Quick Add -->
+        <div class="flex items-center gap-2">
+          <div id="acc-objects-nav" class="flex items-center gap-2 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-xs">
+            <button class="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold shadow">
+              Обект 1 (Дружба - 3041)
+            </button>
+            <button class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-white">
+              Обект 2 (Център - 3042)
+            </button>
+          </div>
+          <button onclick="openEditCompanyModal(true)" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors" title="Настройки на сметкоплан и обекти">
+            <span>⚙️</span> Обекти
+          </button>
+        </div>
+      </div>
+
+      <!-- Single Stylish Folder: Качени фактури за месеца -->
+      <div class="bg-slate-900/90 border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <!-- Folder Title & Period -->
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl shadow-inner">
+              📁
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="text-base font-bold text-white">Качени фактури за месеца</h3>
+                <span id="acc-files-badge" class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2.5 py-0.5 rounded-full font-semibold">
+                  0 документа
+                </span>
+              </div>
+              <div class="flex items-center gap-2 mt-0.5">
+                <span class="text-xs text-slate-400">Период:</span>
+                <select id="acc-month-select" class="bg-slate-950 border border-slate-700 text-white text-xs rounded-lg px-2.5 py-1 outline-none">
+                  <option value="11">Ноември 2026 (Текущ)</option>
+                  <option value="10">Октомври 2026</option>
+                  <option value="09">Септември 2026</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Clean Action Buttons for Accountant -->
+          <div class="flex items-center gap-2.5">
+            <input type="file" id="acc-native-camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleNativeUpload(this, 'accountant')">
+            <input type="file" id="acc-file-input" class="hidden" multiple onchange="handleMultiFileUpload(this, 'accountant')" />
+
+            <button onclick="openDesktopCameraModal()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md transition-all flex items-center gap-2 active:scale-95">
+              <span>📷</span> Заснеми
+            </button>
+            <button onclick="document.getElementById('acc-file-input').click()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs transition-all flex items-center gap-2 active:scale-95">
+              <span>📁</span> Прикачи
+            </button>
+
+            <button onclick="submitBatchForProcessing()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-xs shadow-lg hover:brightness-110 active:scale-95 transition-all flex items-center gap-2 ml-1">
+              <span>🚀</span> Изпрати за обработка
+            </button>
+          </div>
+        </div>
+
+        <!-- Subtle Feedback Toast -->
+        <div id="acc-upload-alert" class="hidden bg-emerald-950/60 border border-emerald-500/40 p-2.5 rounded-xl flex items-center justify-between text-xs text-emerald-300">
+          <div class="flex items-center gap-2">
+            <span>✓</span>
+            <span id="acc-alert-msg">Фактурата е добавена успешно в папката за месеца.</span>
+          </div>
+          <button onclick="document.getElementById('acc-upload-alert').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
+        </div>
+
+        <!-- Document Preview List inside the Folder -->
+        <div class="pt-2 border-t border-slate-800">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+            <span>Списък с натрупаните файлове в кутията:</span>
+            <span id="acc-batch-status" class="text-indigo-400 font-mono">Статус: Събиране на документи</span>
+          </div>
+          <div id="acc-documents-table" class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+            <p class="text-xs text-slate-500 py-2 text-center">Все още няма качени файлове за този месец.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section: Ready Export Files for Microinvest -->
+      <div class="pt-2">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-2">
+          <span>📦</span> Готови файлове за импорт в Microinvest Делта Pro
+        </h3>
+      </div>
+
+      <!-- The 3 Result Folders (Покупки, Продажби, Банка) -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+        <!-- Card 1: Покупки -->
+        <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 space-y-4 shadow-xl flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2.5">
+                <span class="text-2xl">📥</span>
+                <div>
+                  <h3 class="font-bold text-sm text-white">Фактури Покупки</h3>
+                  <p class="text-[11px] text-slate-400">Автоматично разпознати доставки</p>
+                </div>
+              </div>
+              <span id="card-pokupki-count" class="text-xs font-bold text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded-full">-- бр.</span>
+            </div>
+
+            <!-- List Preview -->
+            <div class="space-y-2 text-xs pt-1">
+              <div class="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
+                <div>
+                  <p class="font-bold text-white">СИМИТ-2013 ЕООД</p>
+                  <p class="text-[10px] text-slate-400">Ф-ра 0000232113 • 27.11.2026</p>
+                </div>
+                <div class="text-right">
+                  <p class="font-bold text-white">194.42 EUR</p>
+                  <span class="text-[9px] text-emerald-400 font-mono">3041%-401</span>
+                </div>
+              </div>
+
+              <div class="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
+                <div>
+                  <p class="font-bold text-white">СТОРК ТРЕЙД ГРУП</p>
+                  <p class="text-[10px] text-slate-400">Ф-ра 0000048095 • 03.11.2026</p>
+                </div>
+                <div class="text-right">
+                  <p class="font-bold text-white">138.90 EUR</p>
+                  <span class="text-[9px] text-emerald-400 font-mono">3041%-401</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-slate-800">
+            <button onclick="downloadExport('purchase_xls')" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center justify-center gap-2 transition-all">
+              <span>📥</span> Свали Microinvest_Pokupki.xls
+            </button>
+          </div>
+        </div>
+
+        <!-- Card 2: Продажби -->
+        <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 space-y-4 shadow-xl flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2.5">
+                <span class="text-2xl">📤</span>
+                <div>
+                  <h3 class="font-bold text-sm text-white">Продажби & Z-отчет</h3>
+                  <p class="text-[11px] text-slate-400">Приходи от каса и ПОС оборот</p>
+                </div>
+              </div>
+              <span class="text-xs font-bold text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded-full">2 бр.</span>
+            </div>
+
+            <div class="space-y-2 text-xs pt-1">
+              <div class="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between">
+                <div>
+                  <p class="font-bold text-white">Месечен Z-отчет Каса</p>
+                  <p class="text-[10px] text-slate-400">Обект 1 • Оборот в брой & ПОС</p>
+                </div>
+                <div class="text-right">
+                  <p class="font-bold text-white">10 555 EUR</p>
+                  <span class="text-[9px] text-cyan-400 font-mono">7021%-411</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-slate-800">
+            <button onclick="alert('Генерирането на файла ще се извърши след засичане на месеца!')" class="w-full py-2.5 px-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-bold flex items-center justify-center gap-2 transition-all">
+              <span>📥</span> Свали Microinvest_Prodajbi.xls
+            </button>
+          </div>
+        </div>
+
+        <!-- Card 3: Банково извлечение -->
+        <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 space-y-4 shadow-xl flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2.5">
+                <span class="text-2xl">🏦</span>
+                <div>
+                  <h3 class="font-bold text-sm text-white">Банково извлечение</h3>
+                  <p class="text-[11px] text-slate-400">Банка ДСК • BG62STSA...</p>
+                </div>
+              </div>
+              <span class="text-xs font-bold text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded-full">977 оп.</span>
+            </div>
+
+            <!-- Upload Box -->
+            <input type="file" id="bank-pdf-input" accept=".pdf" class="hidden" onchange="handleBankUpload(this)">
+            <div onclick="document.getElementById('bank-pdf-input').click()" class="p-3 border-2 border-dashed border-slate-700 rounded-xl text-center hover:border-indigo-500 transition-colors cursor-pointer bg-slate-950/40">
+              <span class="text-xl">📄</span>
+              <p class="text-[11px] text-slate-300 font-medium">Прикачи PDF извлечение</p>
+              <p class="text-[9px] text-slate-500">Автоматично засичане през с/ка 509</p>
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-slate-800">
+            <button onclick="downloadExport('bank_xls')" class="w-full py-2.5 px-3 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 text-xs font-bold flex items-center justify-center gap-2 transition-all">
+              <span>📥</span> Свали Microinvest_Banka.xls
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+    </section>
+
+    <!-- ========================================== -->
+    <!-- VIEW 3: ADMIN MASTER CONTROL PANEL         -->
+    <!-- ========================================== -->
+    <section id="view-admin" class="hidden space-y-6">
+      
+      <!-- Metrics Bar -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
+          <p class="text-xs text-slate-400">Счетоводители / Кантори</p>
+          <p class="text-2xl font-bold text-white mt-1">1</p>
+          <p class="text-[10px] text-emerald-400 mt-0.5">● Активна кантора</p>
+        </div>
+        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
+          <p class="text-xs text-slate-400">Обслужвани фирми</p>
+          <p class="text-2xl font-bold text-white mt-1">1</p>
+          <p class="text-[10px] text-indigo-400 mt-0.5">ЛОТОС Ю ЕООД</p>
+        </div>
+        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
+          <p class="text-xs text-slate-400">Чакащи пакети за месеца</p>
+          <p id="admin-pending-count" class="text-2xl font-bold text-amber-400 mt-1">1</p>
+          <p class="text-[10px] text-slate-400 mt-0.5">Ноември 2026</p>
+        </div>
+        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
+          <p class="text-xs text-slate-400">Спестено време</p>
+          <p class="text-2xl font-bold text-emerald-400 mt-1">~18 ч.</p>
+          <p class="text-[10px] text-emerald-400 mt-0.5">977 операции спестени</p>
+        </div>
+      </div>
+
+      <!-- LEVEL 1: LIST OF ACCOUNTANTS (Main Screen) -->
+      <div id="admin-accountants-view" class="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+        <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">💼</span>
+            <div>
+              <h3 class="font-bold text-sm text-white">Счетоводни Кантори (Клиенти)</h3>
+              <p class="text-[11px] text-slate-400">Избери счетоводител, за да прегледаш неговите фирми и пакети</p>
+            </div>
+          </div>
+          <button onclick="refreshData()" class="text-xs text-indigo-400 hover:text-indigo-300 font-medium">
+            ↻ Опресни
+          </button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-950/80">
+              <tr class="border-b border-slate-800 text-slate-400 font-medium">
+                <th class="py-3 px-4">Счетоводител / Кантора</th>
+                <th class="py-3 px-4">Потребител</th>
+                <th class="py-3 px-4">Фирми</th>
+                <th class="py-3 px-4">Статус на пакетите</th>
+                <th class="py-3 px-4 text-right">Действие</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800">
+              <tr class="hover:bg-slate-800/40 transition-colors">
+                <td class="py-4 px-4 font-bold text-white flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-lg bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center font-bold">
+                    К
+                  </div>
+                  <div>
+                    <span>Счетоводна Кантора „Експерт“ ООД</span>
+                    <span class="block text-[10px] font-normal text-slate-400">Главен счетоводител</span>
+                  </div>
+                </td>
+                <td class="py-4 px-4 font-mono text-slate-300">kantora</td>
+                <td class="py-4 px-4">
+                  <span class="bg-slate-800 text-slate-200 px-2.5 py-0.5 rounded-full font-semibold border border-slate-700">1 фирма</span>
+                </td>
+                <td class="py-4 px-4">
+                  <span class="text-amber-400 font-semibold flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                    Чака обработка за 11.2026
+                  </span>
+                </td>
+                <td class="py-4 px-4 text-right">
+                  <button onclick="openAccountantDrilldown('Счетоводна Кантора „Експерт“ ООД')" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition-all shadow flex items-center gap-1.5 ml-auto">
+                    <span>Отвори фирма/обекти</span>
+                    <span>➔</span>
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- LEVEL 2: DRILL-DOWN INTO SPECIFIC ACCOUNTANT'S COMPANIES -->
+      <div id="admin-companies-drilldown" class="hidden space-y-4">
+        <!-- Back Navigation Bar -->
+        <div class="flex items-center justify-between bg-slate-900/90 border border-slate-800 p-4 rounded-2xl">
+          <div class="flex items-center gap-3">
+            <button onclick="closeAccountantDrilldown()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors border border-slate-700">
+              <span>‹</span> Назад към всички счетоводители
+            </button>
+            <div class="h-4 w-[1px] bg-slate-700"></div>
+            <div>
+              <span id="drilldown-accountant-title" class="font-bold text-sm text-white">Счетоводна Кантора „Експерт“ ООД</span>
+              <span class="text-xs text-slate-400 block">Списък с обслужваните фирми и техните месечни пакети</span>
+            </div>
+          </div>
+          <span class="text-xs bg-indigo-950 text-indigo-300 border border-indigo-500/30 px-3 py-1 rounded-full font-mono">
+            Общо: 1 фирма
+          </span>
+        </div>
+
+        <!-- Company Card 1: ЛОТОС Ю ЕООД -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+          <!-- Company Header Bar -->
+          <div class="p-4 bg-slate-950/60 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-bold text-lg">
+                🏢
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h4 class="font-bold text-base text-white">ЛОТОС Ю ЕООД</h4>
+                  <span class="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded font-mono border border-slate-700">ЕИК 131333961</span>
+                  <span class="text-xs bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-mono border border-slate-700">ДДС: BG131333961</span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-0.5">МОЛ: Юлия Станева • IBAN: BG62STSA... (Банка ДСК)</p>
+              </div>
+            </div>
+
+            <span class="text-xs font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 rounded-full">
+              Индивидуален сметкоплан: 3041 / 7021
+            </span>
+          </div>
+
+          <!-- Objects & Batches Table for this company -->
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-950/40">
+                <tr class="border-b border-slate-800/80 text-slate-400 font-medium">
+                  <th class="py-2.5 px-4">Обект</th>
+                  <th class="py-2.5 px-4">Период</th>
+                  <th class="py-2.5 px-4">Качени документи</th>
+                  <th class="py-2.5 px-4">Статус</th>
+                  <th class="py-2.5 px-4 text-right">Обработка</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800">
+                <tr class="hover:bg-slate-800/30 transition-colors">
+                  <td class="py-3 px-4 font-semibold text-white">
+                    Обект 1 (Магазин Дружба)
+                    <span class="block text-[10px] font-normal font-mono text-slate-400">Стоки: 3041 • Приходи: 7021</span>
+                  </td>
+                  <td class="py-3 px-4 font-mono text-slate-300">11.2026</td>
+                  <td class="py-3 px-4">
+                    <span id="admin-doc-badge" class="bg-indigo-950 text-indigo-300 px-2.5 py-1 rounded font-mono">-- файла в кутията</span>
+                  </td>
+                  <td class="py-3 px-4">
+                    <span class="text-emerald-400 font-semibold flex items-center gap-1">
+                      ● Готов за обработка
+                    </span>
+                  </td>
+                  <td class="py-3 px-4 text-right">
+                    <button id="btn-admin-process" onclick="triggerAdminProcessing(1)" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-all shadow flex items-center gap-1.5 ml-auto">
+                      <span>⚡</span> Стартирай обработка (.xls)
+                    </button>
+                  </td>
+                </tr>
+
+                <tr class="hover:bg-slate-800/30 transition-colors opacity-60">
+                  <td class="py-3 px-4 font-semibold text-white">
+                    Обект 2 (Магазин Център)
+                    <span class="block text-[10px] font-normal font-mono text-slate-400">Стоки: 3042 • Приходи: 7022</span>
+                  </td>
+                  <td class="py-3 px-4 font-mono text-slate-300">11.2026</td>
+                  <td class="py-3 px-4">
+                    <span class="bg-slate-800 text-slate-400 px-2.5 py-1 rounded font-mono">0 файла</span>
+                  </td>
+                  <td class="py-3 px-4 text-slate-400">
+                    Няма подадени документи
+                  </td>
+                  <td class="py-3 px-4 text-right">
+                    <span class="text-slate-500 italic">Неактивен</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ========================================== -->
+  <!-- MODAL: WEBCAM / DESKTOP CAMERA DIALOG      -->
+  <!-- ========================================== -->
+  <div id="modal-accountant-camera" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+      <!-- Modal Header -->
+      <div class="px-5 py-3.5 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">📷</span>
+          <div>
+            <h3 class="text-sm font-bold text-white">Заснемане на фактура</h3>
+            <p class="text-[10px] text-indigo-300">Обект 1 • ЛОТОС Ю ЕООД</p>
+          </div>
+        </div>
+        <button onclick="closeDesktopCameraModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">
+          ✕
+        </button>
+      </div>
+
+      <!-- Viewfinder / Camera Video Stream -->
+      <div class="relative bg-black h-80 flex items-center justify-center overflow-hidden">
+        <video id="webcam-video" autoplay playsinline class="w-full h-full object-cover hidden"></video>
+        <canvas id="webcam-canvas" class="hidden"></canvas>
+
+        <!-- Guide overlay -->
+        <div class="absolute inset-4 border border-dashed border-white/30 rounded-2xl pointer-events-none flex items-center justify-center">
+          <span class="text-xs text-white/60 bg-black/50 px-3 py-1 rounded-full backdrop-blur-sm">
+            Позиционирайте фактурата в рамката
+          </span>
+        </div>
+        <div class="absolute top-6 left-6 w-6 h-6 border-t-2 border-l-2 border-emerald-400 rounded-tl pointer-events-none"></div>
+        <div class="absolute top-6 right-6 w-6 h-6 border-t-2 border-r-2 border-emerald-400 rounded-tr pointer-events-none"></div>
+        <div class="absolute bottom-6 left-6 w-6 h-6 border-b-2 border-l-2 border-emerald-400 rounded-bl pointer-events-none"></div>
+        <div class="absolute bottom-6 right-6 w-6 h-6 border-b-2 border-r-2 border-emerald-400 rounded-br pointer-events-none"></div>
+
+        <!-- Placeholder when camera is inactive -->
+        <div id="camera-stream-mock" class="text-center p-6 text-slate-400">
+          <div class="w-16 h-16 rounded-full bg-slate-800 flex items-center justify-center mx-auto mb-3 text-2xl text-emerald-400">
+            🔍
+          </div>
+          <p class="text-xs text-slate-300 font-medium">Активна камера на устройството</p>
+          <p class="text-[10px] text-slate-500 mt-1">Автоматично подравняване на документа</p>
+        </div>
+
+        <div id="captured-preview" class="hidden absolute inset-0 bg-slate-800 flex flex-col items-center justify-center p-4">
+          <span class="text-5xl mb-2">📄</span>
+          <p class="text-sm font-bold text-emerald-400">Снимката е заснета отлично!</p>
+          <p class="text-xs text-slate-300 mt-1">Готова за добавяне към месеца</p>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="p-4 bg-slate-800/90 border-t border-slate-700 flex items-center justify-between">
+        <button onclick="closeDesktopCameraModal()" class="px-4 py-2 rounded-xl text-xs text-slate-400 hover:text-white transition-colors">
+          Отказ
+        </button>
+
+        <div id="controls-capture" class="flex items-center gap-3">
+          <button onclick="captureFromDesktop()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center gap-2 active:scale-95 transition-all">
+            <span>📸</span> СНИМАЙ СЕГА
+          </button>
+        </div>
+
+        <div id="controls-confirm" class="hidden flex items-center gap-2">
+          <button onclick="retakeDesktopPhoto()" class="px-3.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs text-slate-200">
+            Повтори
+          </button>
+          <button onclick="saveDesktopPhoto()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md">
+            Запази в папката
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- MODAL: EDIT COMPANY & OBJECTS              -->
+  <!-- ========================================== -->
+  <div id="modal-edit-company" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+      <!-- Header -->
+      <div class="px-6 py-4 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <span class="text-xl">🏢</span>
+          <div>
+            <h3 class="text-base font-bold text-white">Редакция на фирма и сметкоплан</h3>
+            <p class="text-xs text-slate-400">Настройки за осчетоводяване в Microinvest Делта Pro</p>
+          </div>
+        </div>
+        <button onclick="closeEditCompanyModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">
+          ✕
+        </button>
+      </div>
+
+      <!-- Body / Form Fields -->
+      <div class="p-6 overflow-y-auto space-y-6 flex-1 text-xs">
+        
+        <!-- Section 1: Данни на фирмата -->
+        <div class="space-y-3">
+          <h4 class="font-bold text-sm text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
+            <span>📋</span> Основни фирмени данни
+          </h4>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">Име на фирмата:</label>
+              <input type="text" id="edit-comp-name" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white outline-none focus:border-indigo-500 font-medium" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">ЕИК / Булстат:</label>
+              <input type="text" id="edit-comp-uic" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">ДДС Номер:</label>
+              <input type="text" id="edit-comp-vat" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">МОЛ (Управител):</label>
+              <input type="text" id="edit-comp-mol" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">Обслужваща Банка:</label>
+              <input type="text" id="edit-comp-bank" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">IBAN сметка:</label>
+              <input type="text" id="edit-comp-iban" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+            </div>
+          </div>
+        </div>
+
+        <div class="h-[1px] bg-slate-800"></div>
+
+        <!-- Section 2: Обекти и сметкоплан -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="font-bold text-sm text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
+              <span>🏪</span> Обекти & Аналитични сметки
+            </h4>
+            <button onclick="addNewLocationRow()" class="text-xs text-emerald-400 hover:text-emerald-300 bg-emerald-950/60 border border-emerald-500/30 px-3 py-1 rounded-lg font-semibold flex items-center gap-1">
+              <span>+</span> Добави обект
+            </button>
+          </div>
+          <p class="text-slate-400 text-[11px]">Тук се задават конкретните сметки за стоки (3041...) и приходи (7021...), както и ПИН кода за служителите.</p>
+
+          <div id="edit-locations-container" class="space-y-3">
+            <!-- Dynamically populated or rendered -->
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="p-4 bg-slate-800/90 border-t border-slate-700 flex items-center justify-between">
+        <button onclick="closeEditCompanyModal()" class="px-4 py-2 rounded-xl text-xs text-slate-400 hover:text-white transition-colors">
+          Отказ
+        </button>
+        <button onclick="saveCompanyChanges()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center gap-2 active:scale-95 transition-all">
+          <span>💾</span> ЗАПАЗИ ПРОМЕНИТЕ
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- MODAL: LOGIN DIALOG                        -->
+  <!-- ========================================== -->
+  <div id="modal-login" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="text-xl">🔑</span>
+          <h3 class="text-base font-bold text-white">Вход в платформата</h3>
+        </div>
+        <button onclick="closeLoginModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">
+          ✕
+        </button>
+      </div>
+
+      <!-- Tab Switcher (Accountant vs PIN) -->
+      <div class="p-2 bg-slate-950 flex border-b border-slate-800">
+        <button id="tab-login-accountant" onclick="switchLoginTab('accountant')" class="flex-1 py-2 text-xs font-bold rounded-xl bg-indigo-600 text-white shadow transition-all">
+          💼 Кантора / Админ
+        </button>
+        <button id="tab-login-pin" onclick="switchLoginTab('pin')" class="flex-1 py-2 text-xs font-semibold rounded-xl text-slate-400 hover:text-white transition-all">
+          📱 Обект (с ПИН)
+        </button>
+      </div>
+
+      <!-- Tab 1: Username & Password Login Form -->
+      <form id="form-login-accountant" onsubmit="submitAccountantLogin(event)" class="p-6 space-y-4 text-xs">
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">Потребителско име:</label>
+          <input type="text" id="login-username" value="kantora" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500 font-medium" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">Парола:</label>
+          <input type="password" id="login-password" value="kantora123" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
+        </div>
+
+        <div class="p-2.5 bg-indigo-950/40 rounded-xl border border-indigo-500/20 text-[11px] text-indigo-300 space-y-0.5">
+          <p class="font-semibold text-white">Тестови профили за демо:</p>
+          <p>• Счетоводител: <span class="font-mono text-emerald-400">kantora / kantora123</span></p>
+          <p>• Администратор: <span class="font-mono text-cyan-400">admin / admin123</span></p>
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
+          <span>🚀</span> ВЛЕЗ В ПРОФИЛА
+        </button>
+      </form>
+
+      <!-- Tab 2: PIN Login for Store Employees -->
+      <form id="form-login-pin" onsubmit="submitPinFormLogin(event)" class="hidden p-6 space-y-4 text-xs">
+        <div class="text-center py-2">
+          <p class="text-slate-300 font-medium">Въведете 4-цифрения ПИН код на обекта:</p>
+          <input type="password" id="login-pin-input" maxlength="4" placeholder="1234" required class="mt-2 w-32 mx-auto bg-slate-950 border-2 border-indigo-500 rounded-2xl px-3 py-2 text-2xl text-center text-emerald-400 tracking-widest font-mono font-bold outline-none shadow-inner" />
+          <p class="text-[11px] text-slate-400 mt-2">Тестов ПИН за Обект 1: <span class="font-mono font-bold text-amber-400">1234</span></p>
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
+          <span>📷</span> ОТВОРИ КАМЕРАТА НА ОБЕКТА
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- MODAL: REGISTRATION DIALOG                 -->
+  <!-- ========================================== -->
+  <div id="modal-register" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+      <div class="px-6 py-4 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="text-xl">📝</span>
+          <div>
+            <h3 class="text-base font-bold text-white">Регистрация на кантора</h3>
+            <p class="text-[11px] text-slate-400">Създайте профил за Вашата счетоводна дейност</p>
+          </div>
+        </div>
+        <button onclick="closeRegisterModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">
+          ✕
+        </button>
+      </div>
+
+      <form onsubmit="submitRegisterForm(event)" class="p-6 space-y-3.5 text-xs">
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">Име на кантората / фирмата:</label>
+          <input type="text" id="reg-firm-name" placeholder="напр. Счетоводна Кантора „Експерт“" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">ЕИК / Булстат:</label>
+          <input type="text" id="reg-uic" placeholder="123456789" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">Лице за контакт / МОЛ:</label>
+          <input type="text" id="reg-contact" placeholder="Иван Иванов" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">Потребителско име за вход:</label>
+          <input type="text" id="reg-username" placeholder="kantora_user" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">Парола:</label>
+          <input type="password" id="reg-password" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95 mt-2">
+          <span>✨</span> СЪЗДАЙ СЧЕТОВОДЕН ПРОФИЛ
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- JAVASCRIPT LOGIC                           -->
+  <!-- ========================================== -->
+  <script>
+    const STATE = {
+      companyId: 1,
+      locationId: 1,
+      year: 2026,
+      month: 11,
+      totalDocs: 0,
+      documents: []
+    };
+
+    // Mobile PIN Lock & Authentication Logic
+    let enteredPin = '';
+
+    function lockMobileScreen() {
+      enteredPin = '';
+      updatePinDots();
+      document.getElementById('mobile-camera-screen').classList.add('hidden');
+      document.getElementById('mobile-pin-screen').classList.remove('hidden');
+      document.getElementById('mobile-btn-lock').classList.add('hidden');
+      document.getElementById('mobile-pin-error').classList.add('hidden');
+    }
+
+    function unlockMobileScreen(locationName, companyName) {
+      document.getElementById('mobile-header-location').innerText = locationName;
+      document.getElementById('mobile-header-company').innerText = companyName;
+      document.getElementById('mobile-pin-screen').classList.add('hidden');
+      document.getElementById('mobile-camera-screen').classList.remove('hidden');
+      document.getElementById('mobile-btn-lock').classList.remove('hidden');
+    }
+
+    function pressPinDigit(d) {
+      if (enteredPin.length < 4) {
+        enteredPin += d;
+        updatePinDots();
+        if (enteredPin.length === 4) {
+          submitPinLogin();
+        }
+      }
+    }
+
+    function clearPinDigits() {
+      enteredPin = '';
+      updatePinDots();
+      document.getElementById('mobile-pin-error').classList.add('hidden');
+    }
+
+    function updatePinDots() {
+      for (let i = 1; i <= 4; i++) {
+        const dot = document.getElementById(`pin-dot-${i}`);
+        if (dot) {
+          if (i <= enteredPin.length) {
+            dot.className = 'w-4 h-4 rounded-full border-2 border-indigo-500 bg-indigo-500 transition-all scale-110 shadow';
+          } else {
+            dot.className = 'w-4 h-4 rounded-full border-2 border-slate-600 bg-slate-800 transition-all';
+          }
+        }
+      }
+    }
+
+    async function submitPinLogin() {
+      try {
+        const res = await fetch('/api/auth/pin-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin_code: enteredPin })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          STATE.companyId = data.user.company_id;
+          STATE.locationId = data.user.location_id;
+          unlockMobileScreen(data.user.location_name, data.user.company_name);
+          loadBatchData();
+        } else {
+          document.getElementById('mobile-pin-error').classList.remove('hidden');
+          enteredPin = '';
+          updatePinDots();
+        }
+      } catch (err) {
+        document.getElementById('mobile-pin-error').innerText = 'Грешка при връзка със сървъра.';
+        document.getElementById('mobile-pin-error').classList.remove('hidden');
+      }
+    }
+
+    let currentUser = null;
+
+    // View & Navigation Routing
+    function showLandingPage() {
+      document.getElementById('view-landing').classList.remove('hidden');
+      document.getElementById('view-mobile').classList.add('hidden');
+      document.getElementById('view-accountant').classList.add('hidden');
+      document.getElementById('view-admin').classList.add('hidden');
+
+      document.getElementById('nav-user-actions').classList.add('hidden');
+    }
+
+    function openLoginModal(roleHint = 'accountant') {
+      document.getElementById('modal-login').classList.remove('hidden');
+      if (roleHint === 'employee') {
+        switchLoginTab('pin');
+      } else {
+        switchLoginTab('accountant');
+        if (roleHint === 'admin') {
+          document.getElementById('login-username').value = 'admin';
+          document.getElementById('login-password').value = 'admin123';
+        } else {
+          document.getElementById('login-username').value = 'kantora';
+          document.getElementById('login-password').value = 'kantora123';
+        }
+      }
+    }
+
+    function closeLoginModal() {
+      document.getElementById('modal-login').classList.add('hidden');
+    }
+
+    function openRegisterModal() {
+      document.getElementById('modal-register').classList.remove('hidden');
+    }
+
+    function closeRegisterModal() {
+      document.getElementById('modal-register').classList.add('hidden');
+    }
+
+    function switchLoginTab(tab) {
+      if (tab === 'accountant') {
+        document.getElementById('tab-login-accountant').className = 'flex-1 py-2 text-xs font-bold rounded-xl bg-indigo-600 text-white shadow transition-all';
+        document.getElementById('tab-login-pin').className = 'flex-1 py-2 text-xs font-semibold rounded-xl text-slate-400 hover:text-white transition-all';
+        document.getElementById('form-login-accountant').classList.remove('hidden');
+        document.getElementById('form-login-pin').classList.add('hidden');
+      } else {
+        document.getElementById('tab-login-accountant').className = 'flex-1 py-2 text-xs font-semibold rounded-xl text-slate-400 hover:text-white transition-all';
+        document.getElementById('tab-login-pin').className = 'flex-1 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white shadow transition-all';
+        document.getElementById('form-login-accountant').classList.add('hidden');
+        document.getElementById('form-login-pin').classList.remove('hidden');
+      }
+    }
+
+    async function submitAccountantLogin(e) {
+      e.preventDefault();
+      const u = document.getElementById('login-username').value.trim();
+      const p = document.getElementById('login-password').value;
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: u, password: p })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          currentUser = data.user;
+          closeLoginModal();
+          enterAppForRole(currentUser);
+        } else {
+          alert('Грешка при вход: ' + (data.detail || 'Невалидно потребителско име или парола'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
+      }
+    }
+
+    async function submitPinFormLogin(e) {
+      e.preventDefault();
+      const pin = document.getElementById('login-pin-input').value.trim();
+
+      try {
+        const res = await fetch('/api/auth/pin-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin_code: pin })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          currentUser = data.user;
+          closeLoginModal();
+          enterAppForRole(currentUser);
+        } else {
+          alert('Невалиден ПИН код за обект: ' + (data.detail || 'Опитайте отново'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
+      }
+    }
+
+    async function submitRegisterForm(e) {
+      e.preventDefault();
+      const payload = {
+        firm_name: document.getElementById('reg-firm-name').value.trim(),
+        uic: document.getElementById('reg-uic').value.trim(),
+        contact_person: document.getElementById('reg-contact').value.trim(),
+        username: document.getElementById('reg-username').value.trim(),
+        password: document.getElementById('reg-password').value
+      };
+
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          alert(data.message);
+          closeRegisterModal();
+          currentUser = data.user;
+          enterAppForRole(currentUser);
+        } else {
+          alert('Грешка при регистрация: ' + (data.detail || 'Моля опитайте отново'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
+      }
+    }
+
+    function enterAppForRole(user) {
+      document.getElementById('view-landing').classList.add('hidden');
+      document.getElementById('view-mobile').classList.add('hidden');
+      document.getElementById('view-accountant').classList.add('hidden');
+      document.getElementById('view-admin').classList.add('hidden');
+
+      // Update Nav Header
+      document.getElementById('nav-user-actions').classList.remove('hidden');
+      document.getElementById('nav-user-name').innerText = user.full_name || user.username;
+      
+      if (user.role === 'admin') {
+        document.getElementById('nav-user-role').innerText = '🛡️ Администратор';
+        document.getElementById('nav-user-icon').innerText = '🛡️';
+        document.getElementById('view-admin').classList.remove('hidden');
+      } else if (user.role === 'accountant') {
+        document.getElementById('nav-user-role').innerText = '💼 Счетоводна Кантора';
+        document.getElementById('nav-user-icon').innerText = '💼';
+        document.getElementById('view-accountant').classList.remove('hidden');
+        if (user.company_id) STATE.companyId = user.company_id;
+        loadCompanyDetails();
+        loadBatchData();
+      } else if (user.role === 'employee') {
+        document.getElementById('nav-user-role').innerText = '📱 Обект / Служител';
+        document.getElementById('nav-user-icon').innerText = '📱';
+        document.getElementById('view-mobile').classList.remove('hidden');
+        if (user.company_id) STATE.companyId = user.company_id;
+        if (user.location_id) STATE.locationId = user.location_id;
+        unlockMobileScreen(user.location_name, user.company_name);
+        loadBatchData();
+      }
+    }
+
+    function logout() {
+      currentUser = null;
+      showLandingPage();
+    }
+
+    let currentCompany = null;
+    let currentLocations = [];
+
+    async function loadCompanyDetails() {
+      try {
+        const [compRes, locRes] = await Promise.all([
+          fetch(`/api/companies/${STATE.companyId}`),
+          fetch(`/api/companies/${STATE.companyId}/locations`)
+        ]);
+        if (compRes.ok) {
+          const compData = await compRes.json();
+          currentCompany = compData.company;
+          document.getElementById('acc-portal-comp-name').innerText = currentCompany.name;
+          document.getElementById('acc-portal-comp-uic').innerText = 'ЕИК ' + currentCompany.uic;
+          document.getElementById('acc-portal-comp-mol').innerText = currentCompany.mol || 'Не е въведен';
+          document.getElementById('acc-portal-comp-iban').innerText = currentCompany.iban ? currentCompany.iban.substring(0, 10) + '...' : 'Няма IBAN';
+        }
+        if (locRes.ok) {
+          const locData = await locRes.json();
+          currentLocations = locData.locations;
+          renderLocationsNav();
+        }
+      } catch (e) {
+        console.warn('Error loading company data:', e);
+      }
+    }
+
+    function renderLocationsNav() {
+      const nav = document.getElementById('acc-objects-nav');
+      if (!currentLocations || currentLocations.length === 0) return;
+      nav.innerHTML = currentLocations.map((loc, idx) => `
+        <button onclick="selectLocation(${loc.id})" class="px-3.5 py-1.5 rounded-lg font-semibold transition-all ${loc.id === STATE.locationId ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+          ${loc.name} (${loc.stock_account})
+        </button>
+      `).join('');
+    }
+
+    function selectLocation(locId) {
+      STATE.locationId = locId;
+      renderLocationsNav();
+      loadBatchData();
+    }
+
+    async function openEditCompanyModal() {
+      await loadCompanyDetails();
+      if (!currentCompany) return;
+
+      document.getElementById('edit-comp-name').value = currentCompany.name || '';
+      document.getElementById('edit-comp-uic').value = currentCompany.uic || '';
+      document.getElementById('edit-comp-vat').value = currentCompany.vat_number || '';
+      document.getElementById('edit-comp-mol').value = currentCompany.mol || '';
+      document.getElementById('edit-comp-bank').value = currentCompany.bank_name || '';
+      document.getElementById('edit-comp-iban').value = currentCompany.iban || '';
+
+      renderEditLocationsRows();
+      document.getElementById('modal-edit-company').classList.remove('hidden');
+    }
+
+    function closeEditCompanyModal() {
+      document.getElementById('modal-edit-company').classList.add('hidden');
+    }
+
+    function renderEditLocationsRows() {
+      const container = document.getElementById('edit-locations-container');
+      if (!currentLocations || currentLocations.length === 0) {
+        container.innerHTML = '<p class="text-slate-500 py-2">Няма въведени обекти.</p>';
+        return;
+      }
+
+      container.innerHTML = currentLocations.map((loc, idx) => `
+        <div class="p-4 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-lg bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 flex items-center justify-center font-bold text-xs">${idx + 1}</span>
+              <span class="font-bold text-white text-xs">${loc.name}</span>
+              <span class="text-[10px] text-slate-500 font-mono">(${loc.code})</span>
+            </div>
+            <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono border border-slate-700">Обект #${loc.id}</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
+            <div>
+              <label class="block text-slate-400 mb-0.5">Име на обект:</label>
+              <input type="text" id="loc-name-${loc.id}" value="${loc.name}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-0.5">С/ка Стоки (Дт в Делта Pro):</label>
+              <input type="text" id="loc-stock-${loc.id}" value="${loc.stock_account}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-emerald-400 font-mono font-bold outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-0.5">С/ка Приходи (Кт в Делта Pro):</label>
+              <input type="text" id="loc-rev-${loc.id}" value="${loc.revenue_account}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-cyan-400 font-mono font-bold outline-none" />
+            </div>
+          </div>
+
+          <!-- Individual PIN Generator for this specific object -->
+          <div class="pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-slate-900/50 p-2.5 rounded-xl border border-slate-800">
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-300 font-medium">🔑 ПИН за служителя:</span>
+              <input type="text" id="loc-pin-${loc.id}" value="${loc.pin_code}" maxlength="6" class="w-20 bg-slate-950 border border-amber-500/50 rounded-lg px-2 py-1 text-amber-400 font-mono font-bold text-center tracking-widest outline-none text-xs shadow-inner" />
+              
+              <button type="button" onclick="generatePinForLocation(${loc.id})" class="px-3 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 transition-all font-semibold flex items-center gap-1.5 text-[11px] shadow">
+                <span>🎲</span> Генерирай нов ПИН
+              </button>
+              
+              <button type="button" onclick="copyPin(${loc.id})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all text-[11px] flex items-center gap-1" title="Копирай ПИН за изпращане">
+                <span>📋</span> Копирай
+              </button>
+            </div>
+            <span class="text-[10px] text-slate-400 italic">Служителят влиза с този код</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function generatePinForLocation(locId) {
+      const newPin = Math.floor(1000 + Math.random() * 9000).toString();
+      const input = document.getElementById(`loc-pin-${locId}`);
+      if (input) {
+        input.value = newPin;
+        input.classList.add('ring-2', 'ring-amber-400');
+        setTimeout(() => input.classList.remove('ring-2', 'ring-amber-400'), 1500);
+      }
+    }
+
+    function copyPin(locId) {
+      const input = document.getElementById(`loc-pin-${locId}`);
+      if (input && input.value) {
+        navigator.clipboard.writeText(input.value);
+        alert(`ПИН кодът ${input.value} беше копиран! Можете да го изпратите на служителя.`);
+      }
+    }
+
+    async function addNewLocationRow() {
+      const name = prompt('Въведете име на новия обект (напр. Обект 3 - Склад):');
+      if (!name) return;
+      const stock = prompt('Въведете сметка за стоки в Microinvest (напр. 3043):', '3043');
+      const rev = prompt('Въведете сметка за приходи (напр. 7023):', '7023');
+      const pin = prompt('Въведете 4-цифрен ПИН за служителя в този обект:', '0000');
+
+      try {
+        const res = await fetch(`/api/companies/${STATE.companyId}/locations`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: name,
+            stock_account: stock || '3041',
+            revenue_account: rev || '7021',
+            pin_code: pin || '0000'
+          })
+        });
+        if (res.ok) {
+          await loadCompanyDetails();
+          renderEditLocationsRows();
+          alert('Обектът беше добавен успешно!');
+        }
+      } catch (e) {
+        alert('Грешка при добавяне: ' + e.message);
+      }
+    }
+
+    async function saveCompanyChanges() {
+      const payload = {
+        name: document.getElementById('edit-comp-name').value.trim(),
+        uic: document.getElementById('edit-comp-uic').value.trim(),
+        vat_number: document.getElementById('edit-comp-vat').value.trim(),
+        mol: document.getElementById('edit-comp-mol').value.trim(),
+        bank_name: document.getElementById('edit-comp-bank').value.trim(),
+        iban: document.getElementById('edit-comp-iban').value.trim()
+      };
+
+      try {
+        // 1. Update company
+        const compRes = await fetch(`/api/companies/${STATE.companyId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        // 2. Update each location
+        for (const loc of currentLocations) {
+          const locName = document.getElementById(`loc-name-${loc.id}`)?.value || loc.name;
+          const locStock = document.getElementById(`loc-stock-${loc.id}`)?.value || loc.stock_account;
+          const locRev = document.getElementById(`loc-rev-${loc.id}`)?.value || loc.revenue_account;
+          const locPin = document.getElementById(`loc-pin-${loc.id}`)?.value || loc.pin_code;
+
+          await fetch(`/api/locations/${loc.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: locName,
+              stock_account: locStock,
+              revenue_account: locRev,
+              pin_code: locPin
+            })
+          });
+        }
+
+        closeEditCompanyModal();
+        await loadCompanyDetails();
+        alert('Промените бяха запазени успешно!');
+      } catch (err) {
+        alert('Грешка при запис: ' + err.message);
+      }
+    }
+
+    async function loadBatchData() {
+      try {
+        const res = await fetch(`/api/batches/${STATE.companyId}/${STATE.locationId}/${STATE.year}/${STATE.month}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        STATE.totalDocs = data.total_documents;
+        STATE.documents = data.documents;
+
+        // Update UI counters
+        document.getElementById('mobile-doc-counter').innerText = STATE.totalDocs + ' документа';
+        document.getElementById('acc-files-badge').innerText = STATE.totalDocs + ' документа';
+        document.getElementById('admin-doc-badge').innerText = STATE.totalDocs + ' файла в кутията';
+
+        // Render recent documents list on Mobile
+        const mobList = document.getElementById('mobile-recent-list');
+        if (STATE.documents.length === 0) {
+          mobList.innerHTML = `<div class="p-2 rounded-xl bg-slate-800/40 text-[11px] text-slate-500 text-center">Все още няма заснети фактури.</div>`;
+        } else {
+          mobList.innerHTML = STATE.documents.slice(0, 3).map(d => `
+            <div class="bg-slate-800/60 p-2 rounded-xl flex items-center justify-between border border-slate-700/40">
+              <div class="flex items-center gap-2 overflow-hidden">
+                <span class="text-sm">📄</span>
+                <div class="truncate">
+                  <p class="font-medium text-white text-[11px] truncate">${d.original_name}</p>
+                  <p class="text-[9px] text-slate-400">${new Date(d.uploaded_at).toLocaleTimeString('bg-BG', {hour:'2-digit', minute:'2-digit'})}</p>
+                </div>
+              </div>
+              <span class="text-[9px] text-emerald-400 font-medium shrink-0 ml-2">Качена</span>
+            </div>
+          `).join('');
+        }
+
+        // Render accountant documents table
+        const accTable = document.getElementById('acc-documents-table');
+        if (STATE.documents.length === 0) {
+          accTable.innerHTML = `<p class="text-xs text-slate-500 py-2 text-center">Все още няма качени файлове за този месец.</p>`;
+        } else {
+          accTable.innerHTML = STATE.documents.map(d => `
+            <div class="p-2 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between text-xs">
+              <div class="flex items-center gap-2 truncate">
+                <span>📄</span>
+                <span class="text-white font-medium truncate">${d.original_name}</span>
+                <span class="text-[10px] text-slate-400">(${(d.file_size / 1024).toFixed(0)} KB)</span>
+              </div>
+              <span class="text-[10px] text-emerald-400 font-mono bg-emerald-950/60 px-2 py-0.5 rounded">Качен</span>
+            </div>
+          `).join('');
+        }
+      } catch (err) {
+        console.warn('Backend load error:', err);
+      }
+    }
+
+    async function handleNativeUpload(input, role) {
+      if (!input.files || input.files.length === 0) return;
+      for (const file of input.files) {
+        await uploadSingleFile(file, role);
+      }
+      input.value = '';
+    }
+
+    async function handleMultiFileUpload(input, role) {
+      if (!input.files || input.files.length === 0) return;
+      for (const file of input.files) {
+        await uploadSingleFile(file, role);
+      }
+      input.value = '';
+    }
+
+    async function handleBankUpload(input) {
+      if (!input.files || input.files.length === 0) return;
+      await uploadSingleFile(input.files[0], 'accountant');
+      input.value = '';
+      alert('Банковото извлечение беше успешно качено за автоматично засичане!');
+    }
+
+    async function uploadSingleFile(file, role) {
+      const formData = new FormData();
+      formData.append('company_id', STATE.companyId);
+      formData.append('location_id', STATE.locationId);
+      formData.append('year', STATE.year);
+      formData.append('month', STATE.month);
+      formData.append('uploaded_by', role);
+      formData.append('file', file);
+
+      try {
+        const res = await fetch('/api/upload', {
+          method: 'POST',
+          body: formData
+        });
+        const data = await res.json();
+        if (data.success) {
+          showUploadSuccess(role, data.filename);
+          loadBatchData();
+        }
+      } catch (err) {
+        alert('Грешка при качване на документа: ' + err.message);
+      }
+    }
+
+    function showUploadSuccess(role, filename) {
+      if (role === 'employee') {
+        const box = document.getElementById('mobile-upload-feedback');
+        document.getElementById('mobile-feedback-title').innerText = 'Снимката е качена успешно!';
+        box.classList.remove('hidden');
+        setTimeout(() => box.classList.add('hidden'), 4000);
+      } else {
+        const alertBox = document.getElementById('acc-upload-alert');
+        alertBox.classList.remove('hidden');
+        setTimeout(() => alertBox.classList.add('hidden'), 4000);
+      }
+    }
+
+    async function submitBatchForProcessing() {
+      try {
+        const res = await fetch(`/api/batches/1/submit`, { method: 'POST' });
+        const data = await res.json();
+        alert(data.message || 'Пакетът е изпратен успешно за обработка към централата!');
+        document.getElementById('acc-batch-status').innerText = 'Статус: Изпратен за обработка';
+      } catch (err) {
+        alert('Пакетът е подаден към обработка!');
+      }
+    }
+
+    // Admin Drilldown Navigation
+    function openAccountantDrilldown(title) {
+      document.getElementById('admin-accountants-view').classList.add('hidden');
+      document.getElementById('admin-companies-drilldown').classList.remove('hidden');
+      document.getElementById('drilldown-accountant-title').innerText = title;
+    }
+
+    function closeAccountantDrilldown() {
+      document.getElementById('admin-companies-drilldown').classList.add('hidden');
+      document.getElementById('admin-accountants-view').classList.remove('hidden');
+    }
+
+    async function triggerAdminProcessing(batchId) {
+      const btn = document.getElementById('btn-admin-process');
+      btn.innerText = '⏳ Обработва се...';
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/batches/${batchId}/process`, { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+          alert('Успешна обработка!\n' + data.message);
+          loadBatchData();
+        } else {
+          alert('Грешка: ' + (data.detail || 'Неуспешна обработка'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
+      } finally {
+        btn.innerHTML = '<span>⚡</span> Стартирай обработка (.xls)';
+        btn.disabled = false;
+      }
+    }
+
+    function downloadExport(fileType) {
+      window.location.href = `/api/batches/${STATE.companyId}/download/${fileType}`;
+    }
+
+    function refreshData() {
+      loadBatchData();
+    }
+
+    // Modal Camera Helpers
+    let mediaStream = null;
+    async function openDesktopCameraModal() {
+      const modal = document.getElementById('modal-accountant-camera');
+      modal.classList.remove('hidden');
+      retakeDesktopPhoto();
+
+      // Try accessing actual webcam if available
+      try {
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          const video = document.getElementById('webcam-video');
+          video.srcObject = mediaStream;
+          video.classList.remove('hidden');
+          document.getElementById('camera-stream-mock').classList.add('hidden');
+        }
+      } catch (e) {
+        // Fallback to stylish mock preview
+      }
+    }
+
+    function closeDesktopCameraModal() {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+      }
+      document.getElementById('modal-accountant-camera').classList.add('hidden');
+    }
+
+    function captureFromDesktop() {
+      document.getElementById('camera-stream-mock').classList.add('hidden');
+      document.getElementById('webcam-video').classList.add('hidden');
+      document.getElementById('captured-preview').classList.remove('hidden');
+      document.getElementById('controls-capture').classList.add('hidden');
+      document.getElementById('controls-confirm').classList.remove('hidden');
+    }
+
+    function retakeDesktopPhoto() {
+      document.getElementById('captured-preview').classList.add('hidden');
+      if (mediaStream) {
+        document.getElementById('webcam-video').classList.remove('hidden');
+      } else {
+        document.getElementById('camera-stream-mock').classList.remove('hidden');
+      }
+      document.getElementById('controls-capture').classList.remove('hidden');
+      document.getElementById('controls-confirm').classList.add('hidden');
+    }
+
+    async function saveDesktopPhoto() {
+      closeDesktopCameraModal();
+      // Generate a mock photo file or canvas snapshot and upload
+      const canvas = document.createElement('canvas');
+      canvas.width = 1200;
+      canvas.height = 1600;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 36px sans-serif';
+      ctx.fillText('ФАКТУРА ЗА ПОКУПКА / ОБРАБОТКА', 80, 120);
+      ctx.font = '24px sans-serif';
+      ctx.fillText('Дата: ' + new Date().toLocaleDateString('bg-BG'), 80, 180);
+      ctx.fillText('Обект: ЛОТОС Ю ЕООД - Обект 1', 80, 220);
+
+      canvas.toBlob(async (blob) => {
+        const file = new File([blob], `Scan_${Date.now()}.jpg`, { type: 'image/jpeg' });
+        await uploadSingleFile(file, 'accountant');
+      }, 'image/jpeg', 0.9);
+    }
+
+    // Initial Startup: Show Landing Page by default or auto-login with PIN if in URL
+    window.addEventListener('DOMContentLoaded', () => {
+      showLandingPage();
+
+      // Check if URL contains ?pin=XXXX (e.g. sent to shop worker via Viber)
+      const urlParams = new URLSearchParams(window.location.search);
+      const pinParam = urlParams.get('pin');
+      if (pinParam) {
+        document.getElementById('login-pin-input').value = pinParam;
+        submitPinFormLogin(new Event('submit'));
+      }
+    });
+  </script>
+</body>
+</html>

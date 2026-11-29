@@ -1,0 +1,37 @@
+{
+  "firma": {
+    "ime": "ЛОТОС Ю ЕООД",
+    "eik": "131333961",
+    "dds_nomer": "BG131333961",
+    "mol": "ЮЛИЯ РАЙЧЕВА СТАНЕВА",
+    "iban_eur": "BG62STSA93000028055933"
+  },
+  "smetkoplan": {
+    "banka": "503",
+    "kasa": "501",
+    "pos_klienti": "411",
+    "dostavchitsi": "401",
+    "klienti": "411",
+    "bankovi_taksi": "629",
+    "stoki": "3041",
+    "materiali": "601",
+    "prihodi_stoki": "7021",
+    "prihodi_uslugi": "703",
+    "dds_pokupki": "4531",
+    "dds_prodazhbi": "4532",
+    "dds_biudzet": "4539",
+    "korporativen_danak": "452",
+    "zddfl": "454",
+    "doo": "461",
+    "zo": "462",
+    "dzpo": "463",
+    "zastrahovki": "609",
+    "obekt": "Обект 1 (3041)",
+    "obekt_prihodi": "Обект 1 (7021)"
+  },
+  "schetovoden_softuer": {
+    "ime": "Microinvest Делта Pro",
+    "import_format": "CSV_SEMICOLON",
+    "shablon_file": "shabloni/Model.xls"
+  }
+}

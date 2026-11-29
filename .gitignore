@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.log
+.DS_Store
+Thumbs.db
+.venv/
+venv/
+ENV/
+
+# Exclude sensitive client documents & local uploads
+*.pdf
+Screenshot*.*
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/exports/*
+!storage/exports/.gitkeep
+za_obrabotka/*
+!za_obrabotka/.gitkeep
+arhiv/*
+!arhiv/.gitkeep
+gotovi/*
+!gotovi/.gitkeep
