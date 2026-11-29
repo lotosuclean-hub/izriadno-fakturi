@@ -6,6 +6,10 @@
   <title>Изрядно - Счетоводна Платформа</title>
   <link rel="manifest" href="/static/manifest.json">
   <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Изрядно">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%234f46e5'/><text x='50' y='65' font-size='50' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'>И</text></svg>">
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     .phone-shadow {
@@ -226,6 +230,11 @@
             </div>
             <span class="text-[10px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-semibold">Активен</span>
           </div>
+
+          <!-- Add to Home Screen PWA Button -->
+          <button onclick="promptPwaInstall()" id="btn-pwa-install" class="my-2 py-2 px-3 rounded-xl bg-indigo-950/60 hover:bg-indigo-900/60 border border-indigo-500/30 text-[11px] text-indigo-300 hover:text-white flex items-center justify-center gap-1.5 transition-all">
+            <span>📲</span> Добави иконка на екрана на телефона
+          </button>
 
           <!-- Big Foolproof Camera Shutter Button -->
           <div class="my-auto py-4 flex flex-col items-center text-center">
@@ -1878,6 +1887,33 @@
       if (pinInput) {
         pinInput.value = '';
         pinInput.focus();
+      }
+    }
+
+    // Service Worker & PWA Install on Mobile
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+      });
+    }
+
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+    });
+
+    async function promptPwaInstall() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const { outcome } = await deferredInstallPrompt.userChoice;
+        if (outcome === 'accepted') {
+          const btn = document.getElementById('btn-pwa-install');
+          if (btn) btn.classList.add('hidden');
+        }
+        deferredInstallPrompt = null;
+      } else {
+        alert('За да добавите иконка на екрана на телефона си:\n\n📱 На Android (Chrome):\n1. Цъкнете 3-те точки горе вдясно.\n2. Изберете "Инсталиране на приложението" (или "Добави към началния екран").\n\n🍎 На iPhone (Safari):\n1. Цъкнете бутона за споделяне (квадратчето със стрелка нагоре ⬆️ долу).\n2. Изберете "Към началния екран" (Add to Home Screen).');
       }
     }
 
