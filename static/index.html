@@ -57,11 +57,28 @@
             inputmode="numeric" 
             pattern="[0-9]*" 
             placeholder="••••" 
+            oninput="if(this.value.length === 4) handleMasterUnlock(event)"
             class="w-48 text-center tracking-[1em] text-2xl font-bold bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-2xl py-3 text-white outline-none transition-all"
             autofocus
             autocomplete="off"
           >
           <p id="master-pin-error" class="text-rose-400 text-xs mt-2 hidden">Невалиден код за достъп. Опитайте отново.</p>
+        </div>
+
+        <!-- On-screen numeric keypad for quick touch on mobile -->
+        <div class="grid grid-cols-3 gap-2 max-w-[210px] mx-auto pt-1">
+          <button type="button" onclick="pressMasterDigit('1')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">1</button>
+          <button type="button" onclick="pressMasterDigit('2')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">2</button>
+          <button type="button" onclick="pressMasterDigit('3')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">3</button>
+          <button type="button" onclick="pressMasterDigit('4')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">4</button>
+          <button type="button" onclick="pressMasterDigit('5')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">5</button>
+          <button type="button" onclick="pressMasterDigit('6')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">6</button>
+          <button type="button" onclick="pressMasterDigit('7')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">7</button>
+          <button type="button" onclick="pressMasterDigit('8')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">8</button>
+          <button type="button" onclick="pressMasterDigit('9')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">9</button>
+          <button type="button" onclick="clearMasterDigits()" class="h-11 rounded-xl bg-slate-800/40 hover:bg-slate-800 active:scale-95 font-semibold text-slate-400 text-xs">✕</button>
+          <button type="button" onclick="pressMasterDigit('0')" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 font-bold text-white text-base">0</button>
+          <button type="button" onclick="submitMasterDigits()" class="h-11 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 font-bold text-white text-xs">OK</button>
         </div>
 
         <button type="submit" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:brightness-110 text-white font-bold text-sm shadow-lg transition-all active:scale-95">
@@ -1883,18 +1900,47 @@
       }
     }
 
+    function pressMasterDigit(d) {
+      const input = document.getElementById('master-pin-input');
+      if (input && input.value.length < 4) {
+        input.value += d;
+        if (input.value.length === 4) {
+          handleMasterUnlock();
+        }
+      }
+    }
+
+    function clearMasterDigits() {
+      const input = document.getElementById('master-pin-input');
+      if (input) input.value = '';
+      const err = document.getElementById('master-pin-error');
+      if (err) err.classList.add('hidden');
+    }
+
+    function submitMasterDigits() {
+      handleMasterUnlock();
+    }
+
     function handleMasterUnlock(e) {
-      e.preventDefault();
+      if (e && typeof e.preventDefault === 'function') {
+        e.preventDefault();
+      }
       const input = document.getElementById('master-pin-input');
       const error = document.getElementById('master-pin-error');
-      if (input.value.trim() === '8027') {
-        localStorage.setItem('izriadno_master_access', 'granted_8027');
-        error.classList.add('hidden');
-        document.getElementById('master-gatekeeper').classList.add('hidden');
+      const val = input ? input.value.trim() : '';
+      if (val === '8027') {
+        try {
+          localStorage.setItem('izriadno_master_access', 'granted_8027');
+        } catch (err) {}
+        if (error) error.classList.add('hidden');
+        const gk = document.getElementById('master-gatekeeper');
+        if (gk) gk.classList.add('hidden');
       } else {
-        error.classList.remove('hidden');
-        input.value = '';
-        input.focus();
+        if (error) error.classList.remove('hidden');
+        if (input) {
+          input.value = '';
+          input.focus();
+        }
       }
     }
 

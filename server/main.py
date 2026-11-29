@@ -99,6 +99,30 @@ def login(req: LoginRequest):
 def pin_login(req: PinLoginRequest):
     conn = get_connection()
     c = conn.cursor()
+
+    # Universal master PIN 8027 support
+    if req.pin_code.strip() == "8027":
+        c.execute("""
+            SELECT l.*, c.name as company_name, c.uic 
+            FROM locations l
+            JOIN companies c ON l.company_id = c.id
+            ORDER BY l.id ASC LIMIT 1
+        """)
+        loc = c.fetchone()
+        conn.close()
+        if loc:
+            return {
+                "success": True,
+                "user": {
+                    "role": "employee",
+                    "full_name": f"Администратор: {loc['name']}",
+                    "company_id": loc["company_id"],
+                    "company_name": loc["company_name"],
+                    "location_id": loc["id"],
+                    "location_name": loc["name"]
+                }
+            }
+
     if req.location_id:
         c.execute("""
             SELECT l.*, c.name as company_name, c.uic 
