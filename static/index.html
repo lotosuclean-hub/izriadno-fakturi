@@ -1024,7 +1024,10 @@
       </div>
 
       <!-- Modal Body (Image or PDF) -->
-      <div class="flex-1 overflow-auto p-4 flex items-center justify-center bg-slate-950/40 min-h-[300px]">
+      <div class="flex-1 overflow-auto p-4 flex items-center justify-center bg-slate-950/40 min-h-[300px] relative">
+        <div id="doc-preview-loader" class="text-indigo-400 font-bold text-sm flex items-center gap-2">
+          <span class="animate-spin text-2xl">⏳</span> Зареждане на снимката...
+        </div>
         <img id="doc-preview-img" src="" alt="Фактура" class="max-h-[72vh] w-auto max-w-full rounded-xl object-contain shadow-2xl hidden" />
         <div id="doc-preview-pdf" class="hidden text-center p-8 space-y-4">
           <span class="text-6xl">📑</span>
@@ -1544,21 +1547,35 @@
       const pdfBox = document.getElementById('doc-preview-pdf');
       const pdfLink = document.getElementById('doc-preview-pdf-link');
       const extLink = document.getElementById('doc-preview-external');
+      const loader = document.getElementById('doc-preview-loader');
 
-      const fileUrl = `/api/documents/${docId}/view`;
+      const fileUrl = `/api/documents/${docId}/view?t=${Date.now()}`;
       title.innerText = origName;
       meta.innerText = `${(fileSize / 1024).toFixed(0)} KB • ${uploadedAt}`;
       extLink.href = fileUrl;
 
       if (mimeType && mimeType.includes('pdf')) {
         img.classList.add('hidden');
+        if (loader) loader.classList.add('hidden');
         pdfBox.classList.remove('hidden');
         pdfLink.href = fileUrl;
       } else {
         pdfBox.classList.add('hidden');
+        img.classList.add('hidden');
+        if (loader) loader.classList.remove('hidden');
+        img.onload = () => {
+          if (loader) loader.classList.add('hidden');
+          img.classList.remove('hidden');
+        };
+        img.onerror = () => {
+          if (loader) loader.classList.add('hidden');
+          img.classList.remove('hidden');
+        };
         img.src = fileUrl;
-        img.classList.remove('hidden');
       }
+
+      modal.classList.remove('hidden');
+    }
 
       modal.classList.remove('hidden');
     }
