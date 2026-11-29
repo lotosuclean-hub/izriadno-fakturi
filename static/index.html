@@ -23,6 +23,55 @@
 <body class="bg-slate-950 text-slate-100 min-h-full font-sans antialiased p-3 md:p-6 flex flex-col justify-between">
 
   <!-- ========================================== -->
+  <!-- MASTER GATEKEEPER LOCK (PRIVATE ACCESS)   -->
+  <!-- ========================================== -->
+  <div id="master-gatekeeper" class="fixed inset-0 z-[99999] bg-slate-950 flex flex-col items-center justify-center p-4">
+    <div class="max-w-md w-full bg-slate-900 border border-slate-800 p-8 rounded-3xl shadow-2xl text-center space-y-6">
+      
+      <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-emerald-500 flex items-center justify-center font-bold text-white text-3xl shadow-xl mx-auto">
+        И
+      </div>
+      
+      <div class="space-y-2">
+        <h2 class="text-xl md:text-2xl font-black text-white">Платформа „Изрядно“</h2>
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+          <span>🔒</span> Системата е в процес на внедряване
+        </div>
+        <p class="text-xs text-slate-400 pt-2">
+          Достъпът е ограничен само за оторизирани лица и администрация. Моля, въведете вашия код за достъп.
+        </p>
+      </div>
+
+      <!-- PIN Input -->
+      <form onsubmit="handleMasterUnlock(event)" class="space-y-4">
+        <div>
+          <input 
+            type="password" 
+            id="master-pin-input" 
+            maxlength="4" 
+            inputmode="numeric" 
+            pattern="[0-9]*" 
+            placeholder="••••" 
+            class="w-48 text-center tracking-[1em] text-2xl font-bold bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-2xl py-3 text-white outline-none transition-all"
+            autofocus
+            autocomplete="off"
+          >
+          <p id="master-pin-error" class="text-rose-400 text-xs mt-2 hidden">Невалиден код за достъп. Опитайте отново.</p>
+        </div>
+
+        <button type="submit" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:brightness-110 text-white font-bold text-sm shadow-lg transition-all active:scale-95">
+          Отключи системата
+        </button>
+      </form>
+
+      <div class="pt-2 text-[11px] text-slate-500">
+        © 2026 Изрядно. Всички права запазени.
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ========================================== -->
   <!-- TOP APP HEADER                             -->
   <!-- ========================================== -->
   <header class="max-w-6xl w-full mx-auto mb-6 bg-slate-900/90 border border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4 shadow-xl backdrop-blur-md">
@@ -36,18 +85,25 @@
       </div>
     </div>
 
-    <!-- Logged In State (Shows only when logged in) -->
-    <div id="nav-user-actions" class="hidden flex items-center gap-3">
-      <div class="flex items-center gap-2 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
-        <span id="nav-user-icon" class="text-sm">👤</span>
-        <div>
-          <span id="nav-user-name" class="font-bold text-white block leading-tight">Счетоводител</span>
-          <span id="nav-user-role" class="text-[10px] text-slate-400">Кантора „Експерт“</span>
-        </div>
-      </div>
-      <button onclick="logout()" class="px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1 transition-colors" title="Изход от профила">
-        <span>🚪</span> Изход
+    <!-- Right Controls: Lock & User Profile -->
+    <div class="flex items-center gap-2">
+      <button onclick="lockMasterGatekeeper()" class="text-xs px-2.5 py-1.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 transition-colors" title="Заключи системата (ПИН: 8027)">
+        <span>🔒</span>
       </button>
+
+      <!-- Logged In State (Shows only when logged in) -->
+      <div id="nav-user-actions" class="hidden flex items-center gap-3">
+        <div class="flex items-center gap-2 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
+          <span id="nav-user-icon" class="text-sm">👤</span>
+          <div>
+            <span id="nav-user-name" class="font-bold text-white block leading-tight">Счетоводител</span>
+            <span id="nav-user-role" class="text-[10px] text-slate-400">Кантора „Експерт“</span>
+          </div>
+        </div>
+        <button onclick="logout()" class="px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1 transition-colors" title="Изход от профила">
+          <span>🚪</span> Изход
+        </button>
+      </div>
     </div>
   </header>
 
@@ -1609,8 +1665,48 @@
       }, 'image/jpeg', 0.9);
     }
 
+    // Master Gatekeeper Security (8027)
+    function checkMasterGatekeeper() {
+      const gatekeeper = document.getElementById('master-gatekeeper');
+      if (localStorage.getItem('izriadno_master_access') === 'granted_8027') {
+        gatekeeper.classList.add('hidden');
+      } else {
+        gatekeeper.classList.remove('hidden');
+        setTimeout(() => {
+          const pinInput = document.getElementById('master-pin-input');
+          if (pinInput) pinInput.focus();
+        }, 100);
+      }
+    }
+
+    function handleMasterUnlock(e) {
+      e.preventDefault();
+      const input = document.getElementById('master-pin-input');
+      const error = document.getElementById('master-pin-error');
+      if (input.value.trim() === '8027') {
+        localStorage.setItem('izriadno_master_access', 'granted_8027');
+        error.classList.add('hidden');
+        document.getElementById('master-gatekeeper').classList.add('hidden');
+      } else {
+        error.classList.remove('hidden');
+        input.value = '';
+        input.focus();
+      }
+    }
+
+    function lockMasterGatekeeper() {
+      localStorage.removeItem('izriadno_master_access');
+      document.getElementById('master-gatekeeper').classList.remove('hidden');
+      const pinInput = document.getElementById('master-pin-input');
+      if (pinInput) {
+        pinInput.value = '';
+        pinInput.focus();
+      }
+    }
+
     // Initial Startup: Show Landing Page by default or auto-login with PIN if in URL
     window.addEventListener('DOMContentLoaded', () => {
+      checkMasterGatekeeper();
       showLandingPage();
 
       // Check if URL contains ?pin=XXXX (e.g. sent to shop worker via Viber)
