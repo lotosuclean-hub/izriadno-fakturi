@@ -369,6 +369,44 @@ async def upload_document(
         "message": "Документът е качен успешно в папката за месеца!"
     }
 
+# ----------------- Delete Document -----------------
+@app.delete("/api/documents/{doc_id}")
+@app.post("/api/documents/{doc_id}/delete")
+def delete_document(doc_id: int):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, batch_id, file_path FROM documents WHERE id = ?", (doc_id,))
+    doc = c.fetchone()
+    if not doc:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Документът не е намерен")
+    
+    file_path = doc["file_path"]
+    batch_id = doc["batch_id"]
+    
+    # Delete physical file from disk
+    if file_path and os.path.exists(file_path):
+        try:
+            os.remove(file_path)
+        except Exception:
+            pass
+            
+    # Delete from database
+    c.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+    conn.commit()
+    
+    # Get remaining count
+    c.execute("SELECT COUNT(*) as count FROM documents WHERE batch_id = ?", (batch_id,))
+    total_count = c.fetchone()["count"]
+    conn.close()
+    
+    return {
+        "success": True,
+        "message": "Документът е премахнат успешно",
+        "total_documents": total_count,
+        "batch_id": batch_id
+    }
+
 # ----------------- Submit Batch for Processing -----------------
 @app.post("/api/batches/{batch_id}/submit")
 def submit_batch(batch_id: int):

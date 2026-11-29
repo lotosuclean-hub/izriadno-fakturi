@@ -258,12 +258,27 @@
             </div>
           </div>
 
-          <!-- Recent Uploads Mini List -->
-          <div class="space-y-1.5 pt-2">
-            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Последни заснети документи:</p>
-            <div id="mobile-recent-list" class="space-y-1.5">
-              <div class="bg-slate-800/60 p-2 rounded-xl flex items-center justify-between border border-slate-700/40 text-xs">
-                <span class="text-slate-400 text-[11px]">Зареждане на документи...</span>
+          <!-- Expandable Folder on Mobile (Scrollable inside, not stretching screen) -->
+          <div class="border border-slate-800 bg-slate-900/90 rounded-2xl p-3 space-y-2 mt-auto">
+            <button onclick="toggleMobileFolder()" class="w-full flex items-center justify-between text-left group cursor-pointer">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-base">
+                  📁
+                </div>
+                <div>
+                  <p class="text-xs font-bold text-white group-hover:text-indigo-300 transition-colors">Папка: Качени фактури</p>
+                  <p class="text-[10px] text-slate-400">В кутията: <span id="mobile-folder-badge" class="text-emerald-400 font-semibold">0 документа</span></p>
+                </div>
+              </div>
+              <span class="text-[11px] text-slate-300 bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-xl border border-slate-700 flex items-center gap-1 transition-colors">
+                <span id="mobile-folder-action">Отвори</span> <span id="mobile-folder-arrow">▾</span>
+              </span>
+            </button>
+
+            <!-- Scrollable list inside the folder -->
+            <div id="mobile-folder-content" class="hidden pt-2 border-t border-slate-800 max-h-56 overflow-y-auto pr-1 space-y-1.5">
+              <div id="mobile-recent-list" class="space-y-1.5">
+                <div class="p-2 text-center text-[11px] text-slate-500">Няма качени документи.</div>
               </div>
             </div>
           </div>
@@ -321,15 +336,18 @@
         <div class="flex flex-wrap items-center justify-between gap-4">
           <!-- Folder Title & Period -->
           <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl shadow-inner">
+            <div class="w-11 h-11 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl shadow-inner cursor-pointer" onclick="toggleAccFolder()">
               📁
             </div>
             <div>
               <div class="flex items-center gap-2">
-                <h3 class="text-base font-bold text-white">Качени фактури за месеца</h3>
-                <span id="acc-files-badge" class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2.5 py-0.5 rounded-full font-semibold">
+                <h3 class="text-base font-bold text-white cursor-pointer hover:text-indigo-300 transition-colors" onclick="toggleAccFolder()">Качени фактури за месеца</h3>
+                <span id="acc-files-badge" class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2.5 py-0.5 rounded-full font-semibold cursor-pointer" onclick="toggleAccFolder()">
                   0 документа
                 </span>
+                <button onclick="toggleAccFolder()" id="acc-folder-toggle-btn" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer">
+                  <span id="acc-folder-action">Отвори папката</span> <span id="acc-folder-arrow">▾</span>
+                </button>
               </div>
               <div class="flex items-center gap-2 mt-0.5">
                 <span class="text-xs text-slate-400">Период:</span>
@@ -369,13 +387,13 @@
           <button onclick="document.getElementById('acc-upload-alert').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
         </div>
 
-        <!-- Document Preview List inside the Folder -->
-        <div class="pt-2 border-t border-slate-800">
-          <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
-            <span>Списък с натрупаните файлове в кутията:</span>
+        <!-- Document Preview List inside the Folder (Collapsible & Scrollable with max-h-80) -->
+        <div id="acc-folder-container" class="hidden pt-3 border-t border-slate-800 space-y-2">
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+            <span>Списък с натрупаните файлове в кутията (скролвайте вътре):</span>
             <span id="acc-batch-status" class="text-indigo-400 font-mono">Статус: Събиране на документи</span>
           </div>
-          <div id="acc-documents-table" class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+          <div id="acc-documents-table" class="space-y-1.5 max-h-80 overflow-y-auto pr-2">
             <p class="text-xs text-slate-500 py-2 text-center">Все още няма качени файлове за този месец.</p>
           </div>
         </div>
@@ -1041,10 +1059,8 @@
         });
         const data = await res.json();
         if (res.ok && data.success) {
-          STATE.companyId = data.user.company_id;
-          STATE.locationId = data.user.location_id;
-          unlockMobileScreen(data.user.location_name, data.user.company_name);
-          loadBatchData();
+          currentUser = data.user;
+          enterAppForRole(currentUser);
         } else {
           document.getElementById('mobile-pin-error').classList.remove('hidden');
           enteredPin = '';
@@ -1188,6 +1204,11 @@
     }
 
     function enterAppForRole(user) {
+      currentUser = user;
+      try {
+        localStorage.setItem('izriadno_user_session', JSON.stringify(user));
+      } catch (e) {}
+
       document.getElementById('view-landing').classList.add('hidden');
       document.getElementById('view-mobile').classList.add('hidden');
       document.getElementById('view-accountant').classList.add('hidden');
@@ -1214,12 +1235,15 @@
         document.getElementById('view-mobile').classList.remove('hidden');
         if (user.company_id) STATE.companyId = user.company_id;
         if (user.location_id) STATE.locationId = user.location_id;
-        unlockMobileScreen(user.location_name, user.company_name);
+        unlockMobileScreen(user.location_name || user.username, user.company_name || 'ЛОТОС Ю ЕООД');
         loadBatchData();
       }
     }
 
     function logout() {
+      try {
+        localStorage.removeItem('izriadno_user_session');
+      } catch (e) {}
       currentUser = null;
       showLandingPage();
     }
@@ -1430,6 +1454,54 @@
       }
     }
 
+    // Folder Expand/Collapse Controls
+    function toggleAccFolder() {
+      const container = document.getElementById('acc-folder-container');
+      const arrow = document.getElementById('acc-folder-arrow');
+      const action = document.getElementById('acc-folder-action');
+      if (container.classList.contains('hidden')) {
+        container.classList.remove('hidden');
+        if (arrow) arrow.innerText = '▴';
+        if (action) action.innerText = 'Затвори папката';
+      } else {
+        container.classList.add('hidden');
+        if (arrow) arrow.innerText = '▾';
+        if (action) action.innerText = 'Отвори папката';
+      }
+    }
+
+    function toggleMobileFolder() {
+      const content = document.getElementById('mobile-folder-content');
+      const arrow = document.getElementById('mobile-folder-arrow');
+      const action = document.getElementById('mobile-folder-action');
+      if (content.classList.contains('hidden')) {
+        content.classList.remove('hidden');
+        if (arrow) arrow.innerText = '▴';
+        if (action) action.innerText = 'Затвори';
+      } else {
+        content.classList.add('hidden');
+        if (arrow) arrow.innerText = '▾';
+        if (action) action.innerText = 'Отвори';
+      }
+    }
+
+    async function deleteDoc(docId) {
+      if (!confirm('Сигурни ли сте, че искате да премахнете този документ от папката?')) {
+        return;
+      }
+      try {
+        const res = await fetch(`/api/documents/${docId}/delete`, { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+          await loadBatchData();
+        } else {
+          alert('Грешка при премахване: ' + (data.detail || 'Опитайте отново'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
+      }
+    }
+
     async function loadBatchData() {
       try {
         const res = await fetch(`/api/batches/${STATE.companyId}/${STATE.locationId}/${STATE.year}/${STATE.month}`);
@@ -1440,43 +1512,58 @@
 
         // Update UI counters
         document.getElementById('mobile-doc-counter').innerText = STATE.totalDocs + ' документа';
+        const mobBadge = document.getElementById('mobile-folder-badge');
+        if (mobBadge) mobBadge.innerText = STATE.totalDocs + ' документа';
         document.getElementById('acc-files-badge').innerText = STATE.totalDocs + ' документа';
-        document.getElementById('admin-doc-badge').innerText = STATE.totalDocs + ' файла в кутията';
+        const adminBadge = document.getElementById('admin-doc-badge');
+        if (adminBadge) adminBadge.innerText = STATE.totalDocs + ' файла в кутията';
 
-        // Render recent documents list on Mobile
+        // Render documents list on Mobile inside the scrollable folder
         const mobList = document.getElementById('mobile-recent-list');
-        if (STATE.documents.length === 0) {
-          mobList.innerHTML = `<div class="p-2 rounded-xl bg-slate-800/40 text-[11px] text-slate-500 text-center">Все още няма заснети фактури.</div>`;
-        } else {
-          mobList.innerHTML = STATE.documents.slice(0, 3).map(d => `
-            <div class="bg-slate-800/60 p-2 rounded-xl flex items-center justify-between border border-slate-700/40">
-              <div class="flex items-center gap-2 overflow-hidden">
-                <span class="text-sm">📄</span>
-                <div class="truncate">
-                  <p class="font-medium text-white text-[11px] truncate">${d.original_name}</p>
-                  <p class="text-[9px] text-slate-400">${new Date(d.uploaded_at).toLocaleTimeString('bg-BG', {hour:'2-digit', minute:'2-digit'})}</p>
+        if (mobList) {
+          if (STATE.documents.length === 0) {
+            mobList.innerHTML = `<div class="p-3 rounded-xl bg-slate-800/40 text-[11px] text-slate-500 text-center">Все още няма заснети фактури в папката.</div>`;
+          } else {
+            mobList.innerHTML = STATE.documents.map(d => `
+              <div class="bg-slate-800/70 p-2.5 rounded-xl flex items-center justify-between border border-slate-700/50 gap-2">
+                <div class="flex items-center gap-2 overflow-hidden flex-1">
+                  <span class="text-base">${d.mime_type && d.mime_type.includes('pdf') ? '📑' : '📷'}</span>
+                  <div class="truncate">
+                    <p class="font-medium text-white text-[11px] truncate">${d.original_name}</p>
+                    <p class="text-[9px] text-slate-400">${new Date(d.uploaded_at).toLocaleDateString('bg-BG')} ${new Date(d.uploaded_at).toLocaleTimeString('bg-BG', {hour:'2-digit', minute:'2-digit'})} • ${(d.file_size / 1024).toFixed(0)} KB</p>
+                  </div>
                 </div>
+                <button onclick="deleteDoc(${d.id})" class="px-2 py-1 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-500/30 text-[10px] font-semibold flex items-center gap-1 transition-all active:scale-95 shrink-0" title="Премахни документа">
+                  <span>🗑️</span> Премахни
+                </button>
               </div>
-              <span class="text-[9px] text-emerald-400 font-medium shrink-0 ml-2">Качена</span>
-            </div>
-          `).join('');
+            `).join('');
+          }
         }
 
-        // Render accountant documents table
+        // Render accountant documents table inside the scrollable folder
         const accTable = document.getElementById('acc-documents-table');
-        if (STATE.documents.length === 0) {
-          accTable.innerHTML = `<p class="text-xs text-slate-500 py-2 text-center">Все още няма качени файлове за този месец.</p>`;
-        } else {
-          accTable.innerHTML = STATE.documents.map(d => `
-            <div class="p-2 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between text-xs">
-              <div class="flex items-center gap-2 truncate">
-                <span>📄</span>
-                <span class="text-white font-medium truncate">${d.original_name}</span>
-                <span class="text-[10px] text-slate-400">(${(d.file_size / 1024).toFixed(0)} KB)</span>
+        if (accTable) {
+          if (STATE.documents.length === 0) {
+            accTable.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">Все още няма качени файлове за този месец.</p>`;
+          } else {
+            accTable.innerHTML = STATE.documents.map(d => `
+              <div class="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-center justify-between text-xs gap-3 hover:border-slate-700 transition-colors">
+                <div class="flex items-center gap-2.5 truncate flex-1">
+                  <span class="text-sm">${d.mime_type && d.mime_type.includes('pdf') ? '📑' : '📷'}</span>
+                  <span class="text-white font-medium truncate">${d.original_name}</span>
+                  <span class="text-[10px] text-slate-400 shrink-0">(${(d.file_size / 1024).toFixed(0)} KB)</span>
+                  <span class="text-[10px] text-slate-500 shrink-0">${new Date(d.uploaded_at).toLocaleString('bg-BG', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}</span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="text-[10px] text-emerald-400 font-mono bg-emerald-950/60 border border-emerald-500/20 px-2 py-0.5 rounded">Качен</span>
+                  <button onclick="deleteDoc(${d.id})" class="px-2.5 py-1 rounded-lg bg-rose-950/40 hover:bg-rose-900/70 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95" title="Премахни от папката">
+                    <span>🗑️</span> Премахни
+                  </button>
+                </div>
               </div>
-              <span class="text-[10px] text-emerald-400 font-mono bg-emerald-950/60 px-2 py-0.5 rounded">Качен</span>
-            </div>
-          `).join('');
+            `).join('');
+          }
         }
       } catch (err) {
         console.warn('Backend load error:', err);
@@ -1523,7 +1610,7 @@
         const data = await res.json();
         if (data.success) {
           showUploadSuccess(role, data.filename);
-          loadBatchData();
+          await loadBatchData();
         }
       } catch (err) {
         alert('Грешка при качване на документа: ' + err.message);
@@ -1704,10 +1791,9 @@
       }
     }
 
-    // Initial Startup: Show Landing Page by default or auto-login with PIN if in URL
+    // Initial Startup: Show Landing Page by default or auto-restore user session
     window.addEventListener('DOMContentLoaded', () => {
       checkMasterGatekeeper();
-      showLandingPage();
 
       // Check if URL contains ?pin=XXXX (e.g. sent to shop worker via Viber)
       const urlParams = new URLSearchParams(window.location.search);
@@ -1715,6 +1801,21 @@
       if (pinParam) {
         document.getElementById('login-pin-input').value = pinParam;
         submitPinFormLogin(new Event('submit'));
+        return;
+      }
+
+      // Check if user session is saved in localStorage (survives mobile refresh)
+      const savedSession = localStorage.getItem('izriadno_user_session');
+      if (savedSession) {
+        try {
+          const user = JSON.parse(savedSession);
+          enterAppForRole(user);
+        } catch (e) {
+          localStorage.removeItem('izriadno_user_session');
+          showLandingPage();
+        }
+      } else {
+        showLandingPage();
       }
     });
   </script>
