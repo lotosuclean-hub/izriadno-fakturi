@@ -1,0 +1,205 @@
+r"""
+Изрядно — Синхронизация между живия сървър (izriadno.com) и локалните папки:
+  - za obrabotka\   (свалени пратки с фактури + manifest.json паспорт)
+  - gotovi\         (обработени Microinvest .xls файлове + manifest.json)
+  - arhiv\          (вече върнати и приключени пратки)
+
+Употреба:
+  python sync.py pull            # Сваля всички нови (submitted) пратки от izriadno.com
+  python sync.py push            # Качва готовите .xls файлове от gotovi\ обратно (с тройна проверка!)
+  python sync.py status          # Показва списък с пратките на сървъра
+"""
+import argparse
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DIR_INBOX = os.path.join(BASE_DIR, "za obrabotka")
+DIR_READY = os.path.join(BASE_DIR, "gotovi")
+DIR_ARCHIVE = os.path.join(BASE_DIR, "arhiv")
+
+DEFAULT_SERVER = "https://izriadno-fakturi.onrender.com"
+
+TRANSLIT = {
+    'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z','и':'i','й':'y',
+    'к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u',
+    'ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sht','ъ':'a','ь':'','ю':'yu','я':'ya'
+}
+
+def safe_slug(text: str, max_len: int = 36) -> str:
+    s = (text or "").strip().lower()
+    out = "".join(TRANSLIT.get(ch, ch) for ch in s)
+    out = re.sub(r"[^a-z0-9]+", "_", out).strip("_")
+    return (out[:max_len] or "item")
+
+def ensure_dirs():
+    for d in (DIR_INBOX, DIR_READY, DIR_ARCHIVE):
+        os.makedirs(d, exist_ok=True)
+
+def build_relative_path(manifest: dict) -> str:
+    acc = safe_slug(manifest.get("accountant_username") or manifest.get("accountant_name") or "kantora")
+    comp = f"{manifest['uic']}_{safe_slug(manifest['company_name'])}"
+    loc = f"{safe_slug(manifest.get('location_code') or 'o1').upper()}_{safe_slug(manifest['location_name'])}"
+    pkg = f"{manifest['year']}-{int(manifest['month']):02d}__PRATKA-{manifest['package_number']}__PKG-{manifest['package_id']}"
+    return os.path.join(acc, comp, loc, pkg)
+
+def cmd_status(server: str):
+    url = f"{server.rstrip('/')}/api/admin/packages"
+    with urllib.request.urlopen(url, timeout=20) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    pkgs = data.get("packages", [])
+    if not pkgs:
+        print("Няма пратки на сървъра.")
+        return
+    for p in pkgs:
+        print(
+            f"[PKG-{p['id']}] {p['status'].upper():10s} | "
+            f"{p['accountant_username']} / {p['company_uic']} {p['company_name']} / "
+            f"{p['location_code']} {p['location_name']} | "
+            f"{p['year']}-{int(p['month']):02d} Пратка №{p['package_number']} ({p['doc_count']} ф-ри)"
+        )
+
+def cmd_pull(server: str):
+    ensure_dirs()
+    url = f"{server.rstrip('/')}/api/admin/packages?status=submitted"
+    with urllib.request.urlopen(url, timeout=20) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    pkgs = data.get("packages", [])
+    if not pkgs:
+        print("Няма нови пратки за сваляне.")
+        return
+
+    for p in pkgs:
+        pkg_id = p["id"]
+        zip_url = f"{server.rstrip('/')}/api/admin/packages/{pkg_id}/download-zip"
+        print(f"Сваляне на Пратка №{p['package_number']} (PKG-{pkg_id}): {p['company_name']} (ЕИК {p['company_uic']}) — {p['location_name']}...")
+        with urllib.request.urlopen(zip_url, timeout=60) as r:
+            zip_bytes = r.read()
+
+        with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+            manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            rel_path = build_relative_path(manifest)
+            inbox_dir = os.path.join(DIR_INBOX, rel_path)
+            ready_dir = os.path.join(DIR_READY, rel_path)
+            os.makedirs(inbox_dir, exist_ok=True)
+            os.makedirs(ready_dir, exist_ok=True)
+            zf.extractall(inbox_dir)
+            # Copy manifest.json passport into gotovi\ folder as well for guaranteed routing
+            with open(os.path.join(ready_dir, "manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(manifest, mf, ensure_ascii=False, indent=2)
+
+        print(f"  -> Записана в: {inbox_dir}")
+        print(f"  -> Папка за готов .xls: {ready_dir}")
+
+def encode_multipart(fields: dict, file_field: str, filename: str, file_bytes: bytes):
+    boundary = f"----IzriadnoBoundary{uuid.uuid4().hex}"
+    body = io.BytesIO()
+    for k, v in fields.items():
+        if v is None:
+            continue
+        body.write(f"--{boundary}\r\n".encode("utf-8"))
+        body.write(f'Content-Disposition: form-data; name="{k}"\r\n\r\n'.encode("utf-8"))
+        body.write(f"{v}\r\n".encode("utf-8"))
+
+    body.write(f"--{boundary}\r\n".encode("utf-8"))
+    body.write(f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'.encode("utf-8"))
+    body.write(b"Content-Type: application/vnd.ms-excel\r\n\r\n")
+    body.write(file_bytes)
+    body.write(b"\r\n")
+    body.write(f"--{boundary}--\r\n".encode("utf-8"))
+    return boundary, body.getvalue()
+
+def cmd_push(server: str):
+    ensure_dirs()
+    uploaded_any = False
+
+    for root, _, files in os.walk(DIR_READY):
+        if "manifest.json" not in files:
+            continue
+        if ".uploaded" in files:
+            continue
+
+        xls_files = [f for f in files if f.lower().endswith((".xls", ".xlsx", ".csv"))]
+        if not xls_files:
+            continue
+
+        with open(os.path.join(root, "manifest.json"), "r", encoding="utf-8") as mf:
+            manifest = json.load(mf)
+
+        pkg_id = manifest["package_id"]
+        uic = str(manifest["uic"])
+        company_id = manifest["company_id"]
+        location_id = manifest["location_id"]
+        doc_count = manifest.get("doc_count", 0)
+
+        all_ok = True
+        for fname in xls_files:
+            fpath = os.path.join(root, fname)
+            with open(fpath, "rb") as fp:
+                file_bytes = fp.read()
+
+            file_type = "bank_xls" if "bank" in fname.lower() else ("sale_xls" if "prodajb" in fname.lower() or "sale" in fname.lower() else "purchase_xls")
+            fields = {
+                "file_type": file_type,
+                "doc_count": doc_count,
+                "expected_uic": uic,
+                "expected_company_id": company_id,
+                "expected_location_id": location_id,
+            }
+            boundary, payload = encode_multipart(fields, "file", fname, file_bytes)
+            url = f"{server.rstrip('/')}/api/admin/packages/{pkg_id}/upload-result"
+            req = urllib.request.Request(
+                url,
+                data=payload,
+                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    resp = json.loads(r.read().decode("utf-8"))
+                    print(f"[OK] {resp.get('message')}")
+                    uploaded_any = True
+            except urllib.error.HTTPError as e:
+                print(f"[BLOCKED/ERROR] PKG-{pkg_id} ({fname}): HTTP {e.code} {e.read().decode('utf-8')}")
+                all_ok = False
+
+        if all_ok:
+            # Mark as uploaded and move source folder from za obrabotka\ to arhiv\
+            with open(os.path.join(root, ".uploaded"), "w", encoding="utf-8") as uf:
+                uf.write("uploaded\n")
+            rel_path = os.path.relpath(root, DIR_READY)
+            src_inbox = os.path.join(DIR_INBOX, rel_path)
+            dst_archive = os.path.join(DIR_ARCHIVE, rel_path)
+            if os.path.exists(src_inbox):
+                os.makedirs(os.path.dirname(dst_archive), exist_ok=True)
+                if os.path.exists(dst_archive):
+                    shutil.rmtree(dst_archive)
+                shutil.move(src_inbox, dst_archive)
+                print(f"  -> Преместено в архив: {dst_archive}")
+
+    if not uploaded_any:
+        print("Няма нови готови .xls файлове за качване в папка gotovi\\.")
+
+def main():
+    parser = argparse.ArgumentParser(description="Синхронизация на Изрядно с локалните папки")
+    parser.add_argument("action", choices=["pull", "push", "status"], help="Действие: pull | push | status")
+    parser.add_argument("--server", default=DEFAULT_SERVER, help="Адрес на сървъра")
+    args = parser.parse_args()
+
+    if args.action == "status":
+        cmd_status(args.server)
+    elif args.action == "pull":
+        cmd_pull(args.server)
+    elif args.action == "push":
+        cmd_push(args.server)
+
+if __name__ == "__main__":
+    main()

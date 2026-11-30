@@ -21,3 +21,6 @@ arhiv/*
 !arhiv/.gitkeep
 gotovi/*
 !gotovi/.gitkeep
+
+# Local invoice processing folders (private client data)
+za obrabotka/

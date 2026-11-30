@@ -107,24 +107,75 @@ def init_db():
         )
     """)
 
-    # Safe migration for existing databases missing file_data column
+    # Safe migrations for existing databases
+    c.execute("PRAGMA table_info(companies)")
+    comp_cols = [row["name"] for row in c.fetchall()]
+    if "accountant_user_id" not in comp_cols:
+        c.execute("ALTER TABLE companies ADD COLUMN accountant_user_id INTEGER")
+
     c.execute("PRAGMA table_info(documents)")
     doc_cols = [row["name"] for row in c.fetchall()]
     if "file_data" not in doc_cols:
         c.execute("ALTER TABLE documents ADD COLUMN file_data BLOB")
+    if "package_id" not in doc_cols:
+        c.execute("ALTER TABLE documents ADD COLUMN package_id INTEGER")
 
-    # 6. Export Files (Генерирани Microinvest .xls / .csv файлове)
+    # 6. Packages (Номерирани пратки за обработка: Пратка №1, Пратка №2... без смесване!)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS packages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            batch_id INTEGER NOT NULL,
+            accountant_user_id INTEGER,
+            company_id INTEGER NOT NULL,
+            location_id INTEGER NOT NULL,
+            year INTEGER NOT NULL,
+            month INTEGER NOT NULL,
+            package_number INTEGER NOT NULL DEFAULT 1,
+            status TEXT DEFAULT 'submitted', -- 'submitted', 'downloaded', 'completed'
+            doc_count INTEGER DEFAULT 0,
+            submitted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            downloaded_at DATETIME,
+            completed_at DATETIME,
+            FOREIGN KEY (batch_id) REFERENCES batches(id),
+            FOREIGN KEY (company_id) REFERENCES companies(id),
+            FOREIGN KEY (location_id) REFERENCES locations(id)
+        )
+    """)
+
+    # 7. Export Files (Генерирани Microinvest .xls / .csv файлове)
     c.execute("""
         CREATE TABLE IF NOT EXISTS export_files (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             batch_id INTEGER NOT NULL,
+            package_id INTEGER,
             file_type TEXT NOT NULL, -- 'purchase_xls', 'sale_xls', 'bank_xls', 'report_md'
             filename TEXT NOT NULL,
             file_path TEXT NOT NULL,
+            file_data BLOB,
+            doc_count INTEGER DEFAULT 0,
+            downloaded_at DATETIME,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (batch_id) REFERENCES batches(id)
+            FOREIGN KEY (batch_id) REFERENCES batches(id),
+            FOREIGN KEY (package_id) REFERENCES packages(id)
         )
     """)
+
+    c.execute("PRAGMA table_info(export_files)")
+    exp_cols = [row["name"] for row in c.fetchall()]
+    if "package_id" not in exp_cols:
+        c.execute("ALTER TABLE export_files ADD COLUMN package_id INTEGER")
+    if "file_data" not in exp_cols:
+        c.execute("ALTER TABLE export_files ADD COLUMN file_data BLOB")
+    if "doc_count" not in exp_cols:
+        c.execute("ALTER TABLE export_files ADD COLUMN doc_count INTEGER DEFAULT 0")
+    if "downloaded_at" not in exp_cols:
+        c.execute("ALTER TABLE export_files ADD COLUMN downloaded_at DATETIME")
+
+    # Ensure existing companies without accountant_user_id are linked to their accountant user
+    c.execute("SELECT id FROM users WHERE role = 'accountant' ORDER BY id ASC LIMIT 1")
+    default_acc = c.fetchone()
+    if default_acc:
+        c.execute("UPDATE companies SET accountant_user_id = ? WHERE accountant_user_id IS NULL", (default_acc["id"],))
 
     conn.commit()
 

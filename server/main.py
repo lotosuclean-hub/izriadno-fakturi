@@ -189,6 +189,7 @@ def register(req: RegisterRequest):
         VALUES (?, ?, 'accountant', ?, ?)
     """, (req.username, pwd_hash, company_id, req.contact_person or req.firm_name))
     user_id = c.lastrowid
+    c.execute("UPDATE companies SET accountant_user_id = ? WHERE id = ? AND accountant_user_id IS NULL", (user_id, company_id))
     conn.commit()
     conn.close()
     return {
@@ -205,13 +206,50 @@ def register(req: RegisterRequest):
 
 # ----------------- Company & Location Endpoints -----------------
 @app.get("/api/companies")
-def get_companies():
+def get_companies(accountant_id: Optional[int] = None):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT * FROM companies ORDER BY name")
+    if accountant_id:
+        c.execute("SELECT * FROM companies WHERE accountant_user_id = ? ORDER BY name", (accountant_id,))
+    else:
+        c.execute("SELECT * FROM companies ORDER BY name")
     companies = [dict(row) for row in c.fetchall()]
     conn.close()
     return {"companies": companies}
+
+class CompanyCreateRequest(BaseModel):
+    name: str
+    uic: str
+    vat_number: Optional[str] = None
+    mol: Optional[str] = None
+    iban: Optional[str] = None
+    bank_name: Optional[str] = None
+    accountant_user_id: Optional[int] = None
+
+@app.post("/api/companies")
+def create_company(req: CompanyCreateRequest):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id FROM companies WHERE uic = ?", (req.uic.strip(),))
+    if c.fetchone():
+        conn.close()
+        raise HTTPException(status_code=400, detail="Фирма с този ЕИК вече съществува в системата")
+    vat = req.vat_number.strip() if req.vat_number else f"BG{req.uic.strip()}"
+    c.execute("""
+        INSERT INTO companies (name, uic, vat_number, mol, iban, bank_name, accountant_user_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (req.name.strip(), req.uic.strip(), vat, req.mol, req.iban, req.bank_name, req.accountant_user_id))
+    comp_id = c.lastrowid
+    # Create default Location 1 with unique PIN
+    import random
+    pin = str(random.randint(1000, 9999))
+    c.execute("""
+        INSERT INTO locations (company_id, name, code, stock_account, revenue_account, pin_code)
+        VALUES (?, ?, 'O1', '3041', '7021', ?)
+    """, (comp_id, "Обект 1 (Основен)", pin))
+    conn.commit()
+    conn.close()
+    return {"success": True, "company_id": comp_id, "default_pin": pin, "message": f"Фирма „{req.name}“ беше добавена успешно!"}
 
 @app.get("/api/companies/{company_id}")
 def get_company(company_id: int):
@@ -296,22 +334,37 @@ def get_or_create_batch(company_id: int, location_id: int, year: int, month: int
 
     batch_id = batch["id"]
 
-    # Get documents in this batch
+    # Get documents in this batch (with package info so UI separates new vs already sent)
     c.execute("""
-        SELECT id, filename, original_name, file_size, mime_type, doc_type, 
-               detected_partner, detected_invoice_num, detected_amount, 
-               uploaded_by, uploaded_at
-        FROM documents 
-        WHERE batch_id = ?
-        ORDER BY uploaded_at DESC
+        SELECT d.id, d.filename, d.original_name, d.file_size, d.mime_type, d.doc_type, 
+               d.detected_partner, d.detected_invoice_num, d.detected_amount, 
+               d.uploaded_by, d.uploaded_at, d.package_id,
+               p.package_number, p.status as package_status
+        FROM documents d
+        LEFT JOIN packages p ON d.package_id = p.id
+        WHERE d.batch_id = ?
+        ORDER BY d.uploaded_at DESC
     """, (batch_id,))
     documents = [dict(row) for row in c.fetchall()]
+    pending_count = sum(1 for d in documents if d["package_id"] is None)
 
-    # Get export files if any
+    # Get numbered packages for this batch
     c.execute("""
-        SELECT id, file_type, filename, created_at 
-        FROM export_files 
+        SELECT id, package_number, status, doc_count, submitted_at, downloaded_at, completed_at
+        FROM packages
         WHERE batch_id = ?
+        ORDER BY package_number DESC
+    """, (batch_id,))
+    packages = [dict(row) for row in c.fetchall()]
+
+    # Get export files (with package number and downloaded_at for clean active vs history split)
+    c.execute("""
+        SELECT e.id, e.file_type, e.filename, e.created_at, e.package_id,
+               e.doc_count, e.downloaded_at, p.package_number
+        FROM export_files e
+        LEFT JOIN packages p ON e.package_id = p.id
+        WHERE e.batch_id = ?
+        ORDER BY e.created_at DESC
     """, (batch_id,))
     exports = [dict(row) for row in c.fetchall()]
 
@@ -319,8 +372,10 @@ def get_or_create_batch(company_id: int, location_id: int, year: int, month: int
     return {
         "batch": dict(batch),
         "documents": documents,
+        "packages": packages,
         "exports": exports,
-        "total_documents": len(documents)
+        "total_documents": len(documents),
+        "pending_count": pending_count
     }
 
 # ----------------- Unified Document Upload -----------------
@@ -498,19 +553,308 @@ def view_document_file(doc_id: int):
 
     raise HTTPException(status_code=404, detail="Изображението не е намерено на сървъра. Моля, качете фактурата отново.")
 
-# ----------------- Submit Batch for Processing -----------------
+# ----------------- Submit Batch for Processing (Creates Numbered Package) -----------------
 @app.post("/api/batches/{batch_id}/submit")
 def submit_batch(batch_id: int):
     conn = get_connection()
     c = conn.cursor()
+
+    c.execute("""
+        SELECT b.*, comp.accountant_user_id, comp.name as company_name, comp.uic,
+               loc.name as location_name, loc.code as location_code
+        FROM batches b
+        JOIN companies comp ON b.company_id = comp.id
+        JOIN locations loc ON b.location_id = loc.id
+        WHERE b.id = ?
+    """, (batch_id,))
+    batch = c.fetchone()
+    if not batch:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Пакетът не е намерен")
+
+    # Select ONLY new/unsubmitted documents in this batch
+    c.execute("SELECT id FROM documents WHERE batch_id = ? AND package_id IS NULL", (batch_id,))
+    new_docs = c.fetchall()
+    if not new_docs:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Няма нови (неизпратени) фактури за изпращане! Всички качени вече са изпратени.")
+
+    # Next package number for this company+location+month (Пратка №1, Пратка №2...)
+    c.execute("SELECT COALESCE(MAX(package_number), 0) as max_num FROM packages WHERE batch_id = ?", (batch_id,))
+    next_pkg_num = c.fetchone()["max_num"] + 1
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    c.execute("""
+        INSERT INTO packages (
+            batch_id, accountant_user_id, company_id, location_id,
+            year, month, package_number, status, doc_count, submitted_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?)
+    """, (
+        batch_id, batch["accountant_user_id"], batch["company_id"], batch["location_id"],
+        batch["year"], batch["month"], next_pkg_num, len(new_docs), now_str
+    ))
+    package_id = c.lastrowid
+
+    # Lock ONLY these new documents into this package
+    c.execute("UPDATE documents SET package_id = ? WHERE batch_id = ? AND package_id IS NULL", (package_id, batch_id))
+
     c.execute("""
         UPDATE batches 
         SET status = 'submitted', submitted_at = ? 
         WHERE id = ?
-    """, (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), batch_id))
+    """, (now_str, batch_id))
+
     conn.commit()
     conn.close()
-    return {"success": True, "message": "Пакетът е изпратен за обработка към централата!"}
+    return {
+        "success": True,
+        "package_id": package_id,
+        "package_number": next_pkg_num,
+        "doc_count": len(new_docs),
+        "message": f"Пратка №{next_pkg_num} ({len(new_docs)} нови фактури) за {batch['company_name']} — {batch['location_name']} е изпратена за обработка!"
+    }
+
+# ----------------- Admin Package Queue, ZIP Download & Triple-Lock Return -----------------
+@app.get("/api/admin/packages")
+def admin_list_packages(status: Optional[str] = None):
+    conn = get_connection()
+    c = conn.cursor()
+    query = """
+        SELECT p.*,
+               comp.name as company_name, comp.uic as company_uic, comp.vat_number as company_vat,
+               loc.name as location_name, loc.code as location_code,
+               loc.stock_account, loc.revenue_account,
+               COALESCE(u.full_name, 'Счетоводна кантора') as accountant_name,
+               COALESCE(u.username, 'kantora') as accountant_username
+        FROM packages p
+        JOIN companies comp ON p.company_id = comp.id
+        JOIN locations loc ON p.location_id = loc.id
+        LEFT JOIN users u ON p.accountant_user_id = u.id
+    """
+    params = []
+    if status:
+        query += " WHERE p.status = ?"
+        params.append(status)
+    query += " ORDER BY CASE p.status WHEN 'submitted' THEN 0 WHEN 'downloaded' THEN 1 ELSE 2 END, p.submitted_at DESC"
+    c.execute(query, params)
+    packages = [dict(r) for r in c.fetchall()]
+
+    # Attach exports for each package
+    for pkg in packages:
+        c.execute("""
+            SELECT id, file_type, filename, doc_count, downloaded_at, created_at
+            FROM export_files
+            WHERE package_id = ?
+            ORDER BY created_at DESC
+        """, (pkg["id"],))
+        pkg["exports"] = [dict(e) for e in c.fetchall()]
+
+    conn.close()
+    return {"packages": packages}
+
+@app.get("/api/admin/packages/{package_id}/download-zip")
+def admin_download_package_zip(package_id: int):
+    import zipfile, json, re
+
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT p.*,
+               comp.name as company_name, comp.uic as company_uic, comp.vat_number as company_vat,
+               comp.mol as company_mol, comp.iban as company_iban, comp.bank_name as company_bank,
+               loc.name as location_name, loc.code as location_code,
+               loc.stock_account, loc.revenue_account,
+               COALESCE(u.full_name, 'Kantora') as accountant_name,
+               COALESCE(u.username, 'kantora') as accountant_username
+        FROM packages p
+        JOIN companies comp ON p.company_id = comp.id
+        JOIN locations loc ON p.location_id = loc.id
+        LEFT JOIN users u ON p.accountant_user_id = u.id
+        WHERE p.id = ?
+    """, (package_id,))
+    pkg = c.fetchone()
+    if not pkg:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Пратката не е намерена")
+
+    c.execute("""
+        SELECT id, filename, original_name, file_path, file_size, mime_type, uploaded_by, uploaded_at, file_data
+        FROM documents
+        WHERE package_id = ?
+        ORDER BY id ASC
+    """, (package_id,))
+    docs = c.fetchall()
+
+    # Build manifest.json passport (guarantees 100% accurate return routing!)
+    manifest = {
+        "package_id": pkg["id"],
+        "package_number": pkg["package_number"],
+        "batch_id": pkg["batch_id"],
+        "accountant_user_id": pkg["accountant_user_id"],
+        "accountant_username": pkg["accountant_username"],
+        "accountant_name": pkg["accountant_name"],
+        "company_id": pkg["company_id"],
+        "company_name": pkg["company_name"],
+        "uic": pkg["company_uic"],
+        "vat_number": pkg["company_vat"],
+        "mol": pkg["company_mol"],
+        "iban": pkg["company_iban"],
+        "bank_name": pkg["company_bank"],
+        "location_id": pkg["location_id"],
+        "location_code": pkg["location_code"],
+        "location_name": pkg["location_name"],
+        "stock_account": pkg["stock_account"],
+        "revenue_account": pkg["revenue_account"],
+        "year": pkg["year"],
+        "month": pkg["month"],
+        "doc_count": len(docs),
+        "submitted_at": pkg["submitted_at"],
+        "documents": [
+            {
+                "doc_id": d["id"],
+                "original_name": d["original_name"],
+                "zip_filename": f"{idx+1:03d}_{d['original_name']}",
+                "mime_type": d["mime_type"],
+                "uploaded_at": d["uploaded_at"]
+            }
+            for idx, d in enumerate(docs)
+        ]
+    }
+
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+        for idx, d in enumerate(docs):
+            file_bytes = d["file_data"]
+            if not file_bytes and d["file_path"] and os.path.exists(d["file_path"]):
+                with open(d["file_path"], "rb") as fp:
+                    file_bytes = fp.read()
+            if file_bytes:
+                zf.writestr(f"{idx+1:03d}_{d['original_name']}", file_bytes)
+
+    # Mark package as downloaded if it was waiting
+    if pkg["status"] == "submitted":
+        c.execute("""
+            UPDATE packages SET status = 'downloaded', downloaded_at = ? WHERE id = ?
+        """, (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), package_id))
+        conn.commit()
+    conn.close()
+
+    safe_loc = re.sub(r'[^A-Za-z0-9_-]', '', pkg["location_code"] or "O1")
+    zip_name = f"{pkg['company_uic']}_{safe_loc}_{pkg['year']}-{pkg['month']:02d}_Pratka{pkg['package_number']}_PKG{pkg['id']}.zip"
+    return Response(
+        content=zip_buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{zip_name}"'}
+    )
+
+@app.post("/api/admin/packages/{package_id}/upload-result")
+async def admin_upload_package_result(
+    package_id: int,
+    file: UploadFile = File(...),
+    file_type: str = Form("purchase_xls"),
+    doc_count: int = Form(0),
+    expected_uic: Optional[str] = Form(None),
+    expected_company_id: Optional[int] = Form(None),
+    expected_location_id: Optional[int] = Form(None)
+):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT p.*, comp.name as company_name, comp.uic as company_uic,
+               loc.name as location_name, loc.code as location_code
+        FROM packages p
+        JOIN companies comp ON p.company_id = comp.id
+        JOIN locations loc ON p.location_id = loc.id
+        WHERE p.id = ?
+    """, (package_id,))
+    pkg = c.fetchone()
+    if not pkg:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Пратката не е намерена")
+
+    # TRIPLE-LOCK SECURITY VERIFICATION: Never allow returning a file to the wrong company/location!
+    if expected_uic and expected_uic.strip() != str(pkg["company_uic"]).strip():
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail=f"БЛОКИРАНО ОТ СИГУРНОСТТА: ЕИК не съвпада! Очакван {expected_uic}, а пратка #{package_id} е за ЕИК {pkg['company_uic']} ({pkg['company_name']})."
+        )
+    if expected_company_id is not None and int(expected_company_id) != int(pkg["company_id"]):
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail=f"БЛОКИРАНО ОТ СИГУРНОСТТА: Фирмата не съвпада! Очаквана ID {expected_company_id}, а пратка #{package_id} е за ID {pkg['company_id']}."
+        )
+    if expected_location_id is not None and int(expected_location_id) != int(pkg["location_id"]):
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail=f"БЛОКИРАНО ОТ СИГУРНОСТТА: Обектът не съвпада! Очакван ID {expected_location_id}, а пратка #{package_id} е за ID {pkg['location_id']} ({pkg['location_name']})."
+        )
+
+    file_bytes = await file.read()
+    exports_dir = os.path.join(STORAGE_DIR, "exports", str(pkg["batch_id"]))
+    os.makedirs(exports_dir, exist_ok=True)
+    safe_name = file.filename or f"Microinvest_{pkg['company_uic']}_{pkg['location_code']}_Pratka{pkg['package_number']}.xls"
+    target_path = os.path.join(exports_dir, safe_name)
+    with open(target_path, "wb") as fp:
+        fp.write(file_bytes)
+
+    final_doc_count = doc_count if doc_count > 0 else pkg["doc_count"]
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    c.execute("""
+        INSERT INTO export_files (batch_id, package_id, file_type, filename, file_path, file_data, doc_count, downloaded_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+    """, (pkg["batch_id"], package_id, file_type, safe_name, target_path, file_bytes, final_doc_count))
+    export_id = c.lastrowid
+
+    c.execute("UPDATE packages SET status = 'completed', completed_at = ? WHERE id = ?", (now_str, package_id))
+    c.execute("UPDATE batches SET status = 'completed', processed_at = ? WHERE id = ?", (now_str, pkg["batch_id"]))
+    conn.commit()
+    conn.close()
+
+    return {
+        "success": True,
+        "export_id": export_id,
+        "message": f"Готовият файл „{safe_name}“ е върнат успешно в профила на {pkg['company_name']} — {pkg['location_name']} (Пратка №{pkg['package_number']})!"
+    }
+
+# ----------------- Individual Export Download (Marks as Downloaded -> Clears Active List) -----------------
+@app.get("/api/exports/{export_id}/download")
+def download_export_by_id(export_id: int):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, filename, file_path, file_data, downloaded_at FROM export_files WHERE id = ?", (export_id,))
+    exp = c.fetchone()
+    if not exp:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Файлът не е намерен")
+
+    file_bytes = exp["file_data"]
+    if not file_bytes and exp["file_path"] and os.path.exists(exp["file_path"]):
+        with open(exp["file_path"], "rb") as fp:
+            file_bytes = fp.read()
+
+    if not file_bytes:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Съдържанието на файла липсва на сървъра")
+
+    # Mark as downloaded so it clears from active downloads and moves into History
+    if not exp["downloaded_at"]:
+        c.execute("UPDATE export_files SET downloaded_at = ? WHERE id = ?", (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), export_id))
+        conn.commit()
+    conn.close()
+
+    from urllib.parse import quote
+    encoded_name = quote(exp["filename"])
+    return Response(
+        content=file_bytes,
+        media_type="application/vnd.ms-excel",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}"}
+    )
 
 # ----------------- Process Batch (Admin AI & Microinvest Export) -----------------
 @app.post("/api/batches/{batch_id}/process")
