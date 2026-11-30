@@ -216,30 +216,135 @@ def parse_dsk_statement_pdf(pdf_path, config):
     }
 
 
+def _parse_bg_date(val):
+    """Конвертира 'DD.MM.YYYY' или 'YYYY-MM-DD' в истинска datetime.date за Excel."""
+    if not val:
+        return None
+    if hasattr(val, "year") and hasattr(val, "month") and hasattr(val, "day"):
+        return val
+    s = str(val).strip()
+    for fmt in ("%d.%m.%Y", "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def save_as_model_xls(rows, output_path):
     """
-    Записва редовете в истински Excel файл (.xls) точно по шаблона Model.xls
-    с работни листове 'Операции' и 'Настройка Операции'.
+    Записва редовете в истински Excel файл (.xls) 1:1 по официалния шаблон Model.xls
+    на Microinvest Делта Pro с истински Excel числа, дати, ДДС колони (N, O, P)
+    и пълни настройки в 'Настройка Операции'.
     """
     wb = xlwt.Workbook(encoding="utf-8")
     sh = wb.add_sheet("Операции")
 
+    # Excel styles matching Microinvest Model.xls
+    header_style = xlwt.easyxf("font: bold on; pattern: pattern solid, fore_colour ice_blue; borders: bottom thin;")
+    num_style = xlwt.easyxf(num_format_str="#,##0.00")
+    date_style = xlwt.easyxf(num_format_str="dd.mm.yyyy")
+    month_style = xlwt.easyxf(num_format_str="mm.yyyy")
+    text_style = xlwt.easyxf(num_format_str="@")
+
     headers = [
         "Сума*", "Сметки", "Дата", "Партньор", "Булстат/ЕИК", "ДДС Номер",
-        "IBAN", "Документ", "Тип", "Дата на документа", "Основание", "Забележка"
+        "IBAN", "Документ", "Тип", "Дата на документа", "Основание", "Забележка",
+        "Втора забележка", "Вид сделка", "VIES", "Месец за експорт"
     ]
+    col_widths = [12, 16, 12, 28, 14, 15, 26, 14, 8, 14, 34, 28, 16, 40, 8, 14]
     for c_idx, h in enumerate(headers):
-        sh.write(0, c_idx, h)
+        sh.write(0, c_idx, h, header_style)
+        sh.col(c_idx).width = col_widths[c_idx] * 256
 
     for r_idx, r in enumerate(rows, start=1):
-        for c_idx, h in enumerate(headers):
-            val = r.get(h, "")
-            sh.write(r_idx, c_idx, val)
+        accounts = str(r.get("Сметки", "")).strip()
+        doc_type = str(r.get("Тип", "")).strip()
+        parsed_date = _parse_bg_date(r.get("Дата", ""))
+        parsed_doc_date = _parse_bg_date(r.get("Дата на документа", "")) or parsed_date
+
+        # Auto-determine official Microinvest VAT deal type (Col N) if not explicitly provided
+        deal_type = r.get("Вид сделка", "")
+        if not deal_type:
+            if doc_type in ("Ф-ра", "ДИ", "КИ") and "%" in accounts:
+                if accounts.startswith("411"):
+                    deal_type = "7 - Облагаеми доставки с 20% ДДС"
+                else:
+                    deal_type = "2 - Получени доставки, ВОП с право на ПДК"
+            else:
+                deal_type = "1 - Вътрешен оборот"
+
+        vies_val = r.get("VIES", 1)
+        export_month = _parse_bg_date(r.get("Месец за експорт", ""))
+        if not export_month and doc_type in ("Ф-ра", "ДИ", "КИ") and parsed_date:
+            export_month = parsed_date.replace(day=1)
+
+        # Col A: Сума* (real Excel float!)
+        raw_sum = r.get("Сума*", 0)
+        try:
+            sum_num = float(str(raw_sum).replace(",", ".").replace(" ", ""))
+            sh.write(r_idx, 0, sum_num, num_style)
+        except (ValueError, TypeError):
+            sh.write(r_idx, 0, str(raw_sum))
+
+        # Col B: Сметки
+        sh.write(r_idx, 1, accounts, text_style)
+
+        # Col C: Дата (real Excel date!)
+        if parsed_date:
+            sh.write(r_idx, 2, parsed_date, date_style)
+        else:
+            sh.write(r_idx, 2, str(r.get("Дата", "")))
+
+        # Col D: Партньор
+        sh.write(r_idx, 3, str(r.get("Партньор", "")))
+
+        # Col E: Булстат/ЕИК (text to preserve leading zeros)
+        sh.write(r_idx, 4, str(r.get("Булстат/ЕИК", "")), text_style)
+
+        # Col F: ДДС Номер
+        sh.write(r_idx, 5, str(r.get("ДДС Номер", "")), text_style)
+
+        # Col G: IBAN
+        sh.write(r_idx, 6, str(r.get("IBAN", "")), text_style)
+
+        # Col H: Документ (text to preserve 10-digit leading zeros like 0000231076)
+        sh.write(r_idx, 7, str(r.get("Документ", "")), text_style)
+
+        # Col I: Тип
+        sh.write(r_idx, 8, doc_type, text_style)
+
+        # Col J: Дата на документа (real Excel date!)
+        if parsed_doc_date:
+            sh.write(r_idx, 9, parsed_doc_date, date_style)
+        else:
+            sh.write(r_idx, 9, str(r.get("Дата на документа", "")))
+
+        # Col K: Основание
+        sh.write(r_idx, 10, str(r.get("Основание", "")))
+
+        # Col L: Забележка
+        sh.write(r_idx, 11, str(r.get("Забележка", "")))
+
+        # Col M: Втора забележка
+        sh.write(r_idx, 12, str(r.get("Втора забележка", "")))
+
+        # Col N: Вид сделка
+        sh.write(r_idx, 13, str(deal_type))
+
+        # Col O: VIES
+        sh.write(r_idx, 14, int(vies_val) if str(vies_val).isdigit() else 1)
+
+        # Col P: Месец за експорт (real Excel date formatted mm.yyyy)
+        if export_month:
+            sh.write(r_idx, 15, export_month, month_style)
+        else:
+            sh.write(r_idx, 15, "")
 
     sh_cfg = wb.add_sheet("Настройка Операции")
     cfg_rows = [
         ["Настройка", "", "Описание"],
-        ["Sheet с данни", "Операции", "Автоматично генериран файл за импорт в Microinvest Делта Pro"],
+        ["Sheet с данни", "Операции", "Автоматично генериран файл по официалния шаблон Model.xls за Microinvest Делта Pro"],
         ["Начален ред", 2, ""],
         ["Краен ред", len(rows) + 1, ""],
         ["Колона за суми", "A", ""],
@@ -253,7 +358,11 @@ def save_as_model_xls(rows, output_path):
         ["Колона за вид док.", "I", ""],
         ["Колона за дата на док.", "J", ""],
         ["Колона за основание", "K", ""],
-        ["Колона за забележка", "L", ""]
+        ["Колона за забележка", "L", ""],
+        ["Колона за втора забележка", "M", ""],
+        ["Колона за вид сделка", "N", ""],
+        ["Колона за VIES", "O", ""],
+        ["Колона за месец за експорт", "P", ""]
     ]
     for r_idx, row in enumerate(cfg_rows):
         for c_idx, val in enumerate(row):
