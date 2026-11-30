@@ -1255,6 +1255,33 @@ async def admin_upload_monthly_result(
         "message": f"[{tag}] Файл „{safe_name}“ е качен в {info['comp_name']} — {info['loc_name']} за период {month:02d}.{year}!"
     }
 
+@app.get("/api/accountant/alerts")
+def get_accountant_late_alerts(accountant_id: Optional[int] = None):
+    """Връща всички несвалени ЗАКЪСНЕЛИ (допълнителни) файлове от ВСИЧКИ фирми и обекти на счетоводителя."""
+    conn = get_connection()
+    c = conn.cursor()
+    query = """
+        SELECT e.id as export_id, e.filename, e.file_type, e.doc_count, e.created_at,
+               b.company_id, b.location_id, b.year, b.month, b.status as batch_status,
+               comp.name as company_name, comp.uic,
+               loc.name as location_name, loc.code as location_code
+        FROM export_files e
+        JOIN batches b ON e.batch_id = b.id
+        JOIN companies comp ON b.company_id = comp.id
+        JOIN locations loc ON b.location_id = loc.id
+        WHERE e.downloaded_at IS NULL
+          AND (e.filename LIKE '%Dopulnitelna%' OR b.status = 'closed')
+    """
+    params = []
+    if accountant_id:
+        query += " AND comp.accountant_user_id = ?"
+        params.append(accountant_id)
+    query += " ORDER BY e.created_at DESC"
+    c.execute(query, params)
+    late_exports = [dict(r) for r in c.fetchall()]
+    conn.close()
+    return {"late_exports": late_exports, "count": len(late_exports)}
+
 # ----------------- Individual Export Download / Preview (Marks as Downloaded -> Clears Active List) -----------------
 @app.get("/api/exports/{export_id}/download")
 def download_export_by_id(export_id: int, inline: bool = False):
