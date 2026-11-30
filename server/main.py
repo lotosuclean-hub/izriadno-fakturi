@@ -251,6 +251,135 @@ def create_company(req: CompanyCreateRequest):
     conn.close()
     return {"success": True, "company_id": comp_id, "default_pin": pin, "message": f"Фирма „{req.name}“ беше добавена успешно!"}
 
+@app.post("/api/companies/import-excel")
+async def import_companies_excel(
+    file: UploadFile = File(...),
+    accountant_user_id: Optional[int] = Form(None)
+):
+    import random, re, csv
+
+    raw_bytes = await file.read()
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    rows_matrix = []
+
+    try:
+        if ext == ".xls":
+            import xlrd
+            wb = xlrd.open_workbook(file_contents=raw_bytes)
+            sheet_name = "Партньори" if "Партньори" in wb.sheet_names() else wb.sheet_names()[0]
+            sh = wb.sheet_by_name(sheet_name)
+            for r in range(sh.nrows):
+                rows_matrix.append([sh.cell_value(r, c) for c in range(sh.ncols)])
+        elif ext == ".xlsx":
+            import openpyxl
+            wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+            sheet_name = "Партньори" if "Партньори" in wb.sheetnames else wb.sheetnames[0]
+            sh = wb[sheet_name]
+            for row in sh.iter_rows(values_only=True):
+                rows_matrix.append([("" if v is None else v) for v in row])
+        elif ext == ".csv":
+            text = raw_bytes.decode("utf-8-sig", errors="replace")
+            delim = ";" if text.count(";") >= text.count(",") else ","
+            for row in csv.reader(io.StringIO(text), delimiter=delim):
+                rows_matrix.append(row)
+        else:
+            raise HTTPException(status_code=400, detail="Поддържат се само файлове .xls, .xlsx или .csv от Microinvest!")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Грешка при четене на Excel файла: {str(e)}")
+
+    if len(rows_matrix) < 2:
+        raise HTTPException(status_code=400, detail="Файлът е празен или няма редове с фирми.")
+
+    # Auto-detect header row & column indices
+    headers = [str(h or "").strip().lower() for h in rows_matrix[0]]
+
+    def find_col(keywords):
+        for idx, h in enumerate(headers):
+            for kw in keywords:
+                if kw in h:
+                    return idx
+        return None
+
+    col_name = find_col(["фирма", "партньор", "наименование", "име", "name", "company"])
+    col_uic = find_col(["булстат", "еик", "идент", "uic", "eik"])
+    col_vat = find_col(["ддс", "vat"])
+    col_mol = find_col(["мол", "mol"])
+    col_iban = find_col(["iban", "банкова", "сметка"])
+
+    if col_name is None:
+        col_name = 0
+
+    def clean_eik(val):
+        s = str(val or "").strip()
+        if re.match(r"^\d+\.0$", s):
+            s = s[:-2]
+        return re.sub(r"\s+", "", s)
+
+    conn = get_connection()
+    c = conn.cursor()
+
+    added = []
+    skipped_existing = 0
+    skipped_invalid = 0
+
+    for row in rows_matrix[1:]:
+        if not row or col_name >= len(row):
+            continue
+        name = str(row[col_name] or "").strip()
+        if not name:
+            continue
+
+        uic = clean_eik(row[col_uic]) if (col_uic is not None and col_uic < len(row)) else ""
+        vat = str(row[col_vat] or "").strip().upper() if (col_vat is not None and col_vat < len(row)) else ""
+        mol = str(row[col_mol] or "").strip() if (col_mol is not None and col_mol < len(row)) else ""
+        iban = str(row[col_iban] or "").strip().replace(" ", "") if (col_iban is not None and col_iban < len(row)) else ""
+
+        # If EIK is empty, try extracting from BG VAT number
+        if not uic and vat.startswith("BG") and vat[2:].isdigit():
+            uic = vat[2:]
+        if not uic:
+            skipped_invalid += 1
+            continue
+        if not vat and uic.isdigit():
+            vat = f"BG{uic}"
+
+        c.execute("SELECT id FROM companies WHERE uic = ?", (uic,))
+        if c.fetchone():
+            skipped_existing += 1
+            continue
+
+        c.execute("""
+            INSERT INTO companies (name, uic, vat_number, mol, iban, bank_name, accountant_user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (name, uic, vat or None, mol or None, iban or None, None, accountant_user_id))
+        comp_id = c.lastrowid
+
+        pin = str(random.randint(1000, 9999))
+        c.execute("""
+            INSERT INTO locations (company_id, name, code, stock_account, revenue_account, pin_code)
+            VALUES (?, 'Обект 1 (Основен)', 'O1', '3041', '7021', ?)
+        """, (comp_id, pin))
+        added.append({"id": comp_id, "name": name, "uic": uic, "pin": pin})
+
+    conn.commit()
+    conn.close()
+
+    msg = f"Импортът завърши! Добавени: {len(added)} нови фирми."
+    if skipped_existing:
+        msg += f" Пропуснати (вече съществуват): {skipped_existing}."
+    if skipped_invalid:
+        msg += f" Пропуснати (без ЕИК/Булстат): {skipped_invalid}."
+    return {
+        "success": True,
+        "added_count": len(added),
+        "skipped_existing": skipped_existing,
+        "skipped_invalid": skipped_invalid,
+        "added": added,
+        "message": msg
+    }
+
 @app.get("/api/companies/{company_id}")
 def get_company(company_id: int):
     conn = get_connection()

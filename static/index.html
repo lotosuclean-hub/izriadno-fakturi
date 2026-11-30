@@ -326,19 +326,28 @@
       
       <!-- Top Bar: Company Selector & Settings -->
       <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 flex flex-wrap items-center justify-between gap-4 shadow-xl">
-        <div class="flex items-center gap-4">
-          <div class="w-12 h-12 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl font-bold">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <div class="w-12 h-12 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl font-bold shrink-0">
             🏢
           </div>
-          <div>
-            <div class="flex items-center gap-2">
-              <h2 id="acc-portal-comp-name" class="text-lg font-bold text-white">ЛОТОС Ю ЕООД</h2>
-              <span id="acc-portal-comp-uic" class="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full font-mono border border-slate-700">ЕИК 131333961</span>
-              <button onclick="openEditCompanyModal()" class="ml-2 text-xs text-indigo-400 hover:text-indigo-300 bg-indigo-950/60 border border-indigo-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium">
-                <span>✏️</span> Редактирай фирмата
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="acc-company-select" onchange="selectCompany(this.value)" class="bg-slate-950 border border-slate-700 hover:border-indigo-500 focus:border-indigo-500 text-white text-sm md:text-base font-bold rounded-xl px-3 py-1.5 outline-none transition-colors max-w-[260px] truncate cursor-pointer">
+                <option value="1">ЛОТОС Ю ЕООД</option>
+              </select>
+              <span id="acc-portal-comp-uic" class="text-xs bg-slate-800 text-slate-300 px-2.5 py-1 rounded-full font-mono border border-slate-700">ЕИК 131333961</span>
+              <button onclick="openEditCompanyModal()" class="text-xs text-indigo-300 hover:text-white bg-indigo-950/60 hover:bg-indigo-600/40 border border-indigo-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Редактирай данните на избраната фирма">
+                <span>✏️</span> Редактирай
+              </button>
+              <button onclick="promptAddNewCompany()" class="text-xs text-emerald-300 hover:text-white bg-emerald-950/50 hover:bg-emerald-600/40 border border-emerald-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Добави нова клиентска фирма">
+                <span>➕</span> Нова фирма
+              </button>
+              <input type="file" id="acc-import-excel-input" accept=".xls,.xlsx,.csv" class="hidden" onchange="handleImportCompaniesExcel(this)">
+              <button onclick="document.getElementById('acc-import-excel-input').click()" class="text-xs text-amber-300 hover:text-white bg-amber-950/50 hover:bg-amber-600/40 border border-amber-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Импортирай фирми от Excel (Microinvest Партньори .xls / .xlsx)">
+                <span>📥</span> Импорт от Excel
               </button>
             </div>
-            <p class="text-xs text-slate-400 mt-0.5">МОЛ: <span id="acc-portal-comp-mol" class="text-slate-300">Юлия Станева</span> • IBAN: <span id="acc-portal-comp-iban" class="font-mono text-slate-300">BG62STSA...</span></p>
+            <p class="text-xs text-slate-400 mt-1">МОЛ: <span id="acc-portal-comp-mol" class="text-slate-300">Юлия Станева</span> • IBAN: <span id="acc-portal-comp-iban" class="font-mono text-slate-300">BG62STSA...</span></p>
           </div>
         </div>
 
@@ -1145,8 +1154,7 @@
         document.getElementById('nav-user-icon').innerText = '💼';
         document.getElementById('view-accountant').classList.remove('hidden');
         if (user.company_id) STATE.companyId = user.company_id;
-        loadCompanyDetails();
-        loadBatchData();
+        loadAccountantCompanies();
       } else if (user.role === 'employee') {
         document.getElementById('nav-user-role').innerText = '📱 Обект / Служител';
         document.getElementById('nav-user-icon').innerText = '📱';
@@ -1166,10 +1174,99 @@
       showLandingPage();
     }
 
+    let accountantCompanies = [];
     let currentCompany = null;
     let currentLocations = [];
 
-    async function loadCompanyDetails() {
+    async function loadAccountantCompanies(preferCompanyId = null) {
+      try {
+        const accParam = (currentUser && currentUser.id) ? `?accountant_id=${currentUser.id}` : '';
+        const res = await fetch(`/api/companies${accParam}`);
+        if (res.ok) {
+          const data = await res.json();
+          accountantCompanies = data.companies || [];
+          const sel = document.getElementById('acc-company-select');
+          if (sel && accountantCompanies.length > 0) {
+            if (preferCompanyId) {
+              STATE.companyId = parseInt(preferCompanyId, 10);
+            } else if (!accountantCompanies.some(c => c.id === STATE.companyId)) {
+              STATE.companyId = accountantCompanies[0].id;
+            }
+            sel.innerHTML = accountantCompanies.map(c =>
+              `<option value="${c.id}" ${c.id === STATE.companyId ? 'selected' : ''}>${c.name}</option>`
+            ).join('');
+          }
+        }
+      } catch (e) {
+        console.warn('Error loading companies list:', e);
+      }
+      await loadCompanyDetails(true);
+      await loadBatchData();
+    }
+
+    async function selectCompany(compId) {
+      STATE.companyId = parseInt(compId, 10);
+      await loadCompanyDetails(true);
+      await loadBatchData();
+    }
+
+    async function promptAddNewCompany() {
+      const name = prompt('Име на новата фирма (напр. АЛФА ТРЕЙД ЕООД):');
+      if (!name || !name.trim()) return;
+      const uic = prompt('ЕИК / Булстат на фирмата (9 или 13 цифри):');
+      if (!uic || !uic.trim()) return;
+      const mol = prompt('МОЛ (по желание, може да оставите празно):') || '';
+
+      try {
+        const res = await fetch('/api/companies', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: name.trim(),
+            uic: uic.trim(),
+            mol: mol.trim() || null,
+            accountant_user_id: currentUser ? currentUser.id : null
+          })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          alert(`✅ ${data.message}\nНачален ПИН за Обект 1: ${data.default_pin}`);
+          await loadAccountantCompanies(data.company_id);
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при добавяне на фирмата'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
+      }
+    }
+
+    async function handleImportCompaniesExcel(input) {
+      if (!input.files || input.files.length === 0) return;
+      const file = input.files[0];
+      const fd = new FormData();
+      fd.append('file', file);
+      if (currentUser && currentUser.id) {
+        fd.append('accountant_user_id', currentUser.id);
+      }
+
+      try {
+        const res = await fetch('/api/companies/import-excel', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          alert('✅ ' + data.message);
+          const firstNewId = (data.added && data.added.length > 0) ? data.added[0].id : null;
+          await loadAccountantCompanies(firstNewId);
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при импорт от Excel'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
+      } finally {
+        input.value = '';
+      }
+    }
+
+    async function loadCompanyDetails(resetLocationIfNeeded = false) {
       try {
         const [compRes, locRes] = await Promise.all([
           fetch(`/api/companies/${STATE.companyId}`),
@@ -1178,14 +1275,18 @@
         if (compRes.ok) {
           const compData = await compRes.json();
           currentCompany = compData.company;
-          document.getElementById('acc-portal-comp-name').innerText = currentCompany.name;
+          const sel = document.getElementById('acc-company-select');
+          if (sel) sel.value = String(currentCompany.id);
           document.getElementById('acc-portal-comp-uic').innerText = 'ЕИК ' + currentCompany.uic;
           document.getElementById('acc-portal-comp-mol').innerText = currentCompany.mol || 'Не е въведен';
-          document.getElementById('acc-portal-comp-iban').innerText = currentCompany.iban ? currentCompany.iban.substring(0, 10) + '...' : 'Няма IBAN';
+          document.getElementById('acc-portal-comp-iban').innerText = currentCompany.iban ? currentCompany.iban.substring(0, 12) + '...' : 'Няма IBAN';
         }
         if (locRes.ok) {
           const locData = await locRes.json();
-          currentLocations = locData.locations;
+          currentLocations = locData.locations || [];
+          if (resetLocationIfNeeded && currentLocations.length > 0 && !currentLocations.some(l => l.id === STATE.locationId)) {
+            STATE.locationId = currentLocations[0].id;
+          }
           renderLocationsNav();
         }
       } catch (e) {
