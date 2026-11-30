@@ -1,11 +1,88 @@
 import os
+import re
 import sqlite3
 import hashlib
 from datetime import datetime
 
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "storage", "fakturi.db")
 
+def _get_database_url() -> str:
+    url = os.environ.get("DATABASE_URL", "").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url
+
+def is_postgres() -> bool:
+    return bool(_get_database_url())
+
+def _normalize_pg_row(row):
+    if row is None:
+        return None
+    out = {}
+    for k, v in dict(row).items():
+        if isinstance(v, memoryview):
+            out[k] = bytes(v)
+        elif isinstance(v, datetime):
+            out[k] = v.strftime("%Y-%m-%d %H:%M:%S")
+        else:
+            out[k] = v
+    return out
+
+class PGCursorWrapper:
+    def __init__(self, raw_cursor):
+        self._cur = raw_cursor
+        self.lastrowid = None
+
+    def execute(self, sql: str, params=None):
+        pg_sql = sql.replace("?", "%s")
+        is_insert = pg_sql.lstrip().upper().startswith("INSERT INTO")
+        has_returning = "RETURNING" in pg_sql.upper()
+        if is_insert and not has_returning:
+            pg_sql = pg_sql.rstrip().rstrip(";") + " RETURNING id"
+
+        if params is not None:
+            self._cur.execute(pg_sql, params)
+        else:
+            self._cur.execute(pg_sql)
+
+        if is_insert and not has_returning:
+            row = self._cur.fetchone()
+            self.lastrowid = row["id"] if row and "id" in row else None
+        return self
+
+    def fetchone(self):
+        return _normalize_pg_row(self._cur.fetchone())
+
+    def fetchall(self):
+        return [_normalize_pg_row(r) for r in self._cur.fetchall()]
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+class PGConnectionWrapper:
+    def __init__(self, raw_conn):
+        self._conn = raw_conn
+
+    def cursor(self):
+        from psycopg2.extras import RealDictCursor
+        return PGCursorWrapper(self._conn.cursor(cursor_factory=RealDictCursor))
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
 def get_connection():
+    db_url = _get_database_url()
+    if db_url:
+        import psycopg2
+        raw_conn = psycopg2.connect(db_url)
+        return PGConnectionWrapper(raw_conn)
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -17,11 +94,17 @@ def hash_password(password: str) -> str:
 def init_db():
     conn = get_connection()
     c = conn.cursor()
+    pg = is_postgres()
+
+    id_pk = "SERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    dt_type = "TIMESTAMP" if pg else "DATETIME"
+    blob_type = "BYTEA" if pg else "BLOB"
+    real_type = "DOUBLE PRECISION" if pg else "REAL"
 
     # 1. Companies
-    c.execute("""
+    c.execute(f"""
         CREATE TABLE IF NOT EXISTS companies (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_pk},
             name TEXT NOT NULL,
             uic TEXT NOT NULL UNIQUE,
             vat_number TEXT,
@@ -29,53 +112,54 @@ def init_db():
             iban TEXT,
             bank_name TEXT,
             chart_of_accounts_file TEXT,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            accountant_user_id INTEGER,
+            created_at {dt_type} DEFAULT CURRENT_TIMESTAMP
         )
     """)
 
     # 2. Locations (Обекти)
-    c.execute("""
+    c.execute(f"""
         CREATE TABLE IF NOT EXISTS locations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_pk},
             company_id INTEGER NOT NULL,
             name TEXT NOT NULL,
             code TEXT NOT NULL,
             stock_account TEXT DEFAULT '3041',
             revenue_account TEXT DEFAULT '7021',
             pin_code TEXT NOT NULL,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            created_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (company_id) REFERENCES companies(id)
         )
     """)
 
     # 3. Users (Admin, Accountant, Staff)
-    c.execute("""
+    c.execute(f"""
         CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_pk},
             username TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
-            role TEXT NOT NULL, -- 'admin', 'accountant', 'employee'
+            role TEXT NOT NULL,
             company_id INTEGER,
             location_id INTEGER,
             full_name TEXT NOT NULL,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            created_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (company_id) REFERENCES companies(id),
             FOREIGN KEY (location_id) REFERENCES locations(id)
         )
     """)
 
     # 4. Batches (Месечни пакети за обработка)
-    c.execute("""
+    c.execute(f"""
         CREATE TABLE IF NOT EXISTS batches (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_pk},
             company_id INTEGER NOT NULL,
             location_id INTEGER NOT NULL,
             year INTEGER NOT NULL,
             month INTEGER NOT NULL,
-            status TEXT DEFAULT 'collecting', -- 'collecting', 'processing', 'completed'
-            submitted_at DATETIME,
-            processed_at DATETIME,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            status TEXT DEFAULT 'collecting',
+            submitted_at {dt_type},
+            processed_at {dt_type},
+            created_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(company_id, location_id, year, month),
             FOREIGN KEY (company_id) REFERENCES companies(id),
             FOREIGN KEY (location_id) REFERENCES locations(id)
@@ -83,9 +167,9 @@ def init_db():
     """)
 
     # 5. Documents (Заснети/Качени документи в общата входяща папка)
-    c.execute("""
+    c.execute(f"""
         CREATE TABLE IF NOT EXISTS documents (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_pk},
             batch_id INTEGER NOT NULL,
             company_id INTEGER NOT NULL,
             location_id INTEGER NOT NULL,
@@ -94,36 +178,24 @@ def init_db():
             file_path TEXT NOT NULL,
             file_size INTEGER NOT NULL,
             mime_type TEXT,
-            doc_type TEXT DEFAULT 'raw', -- 'raw', 'purchase', 'sale', 'bank_pdf'
+            doc_type TEXT DEFAULT 'raw',
             detected_partner TEXT,
             detected_invoice_num TEXT,
-            detected_amount REAL,
-            uploaded_by TEXT, -- 'employee', 'accountant'
-            uploaded_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            file_data BLOB,
+            detected_amount {real_type},
+            uploaded_by TEXT,
+            uploaded_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
+            file_data {blob_type},
+            package_id INTEGER,
             FOREIGN KEY (batch_id) REFERENCES batches(id),
             FOREIGN KEY (company_id) REFERENCES companies(id),
             FOREIGN KEY (location_id) REFERENCES locations(id)
         )
     """)
 
-    # Safe migrations for existing databases
-    c.execute("PRAGMA table_info(companies)")
-    comp_cols = [row["name"] for row in c.fetchall()]
-    if "accountant_user_id" not in comp_cols:
-        c.execute("ALTER TABLE companies ADD COLUMN accountant_user_id INTEGER")
-
-    c.execute("PRAGMA table_info(documents)")
-    doc_cols = [row["name"] for row in c.fetchall()]
-    if "file_data" not in doc_cols:
-        c.execute("ALTER TABLE documents ADD COLUMN file_data BLOB")
-    if "package_id" not in doc_cols:
-        c.execute("ALTER TABLE documents ADD COLUMN package_id INTEGER")
-
     # 6. Packages (Номерирани пратки за обработка: Пратка №1, Пратка №2... без смесване!)
-    c.execute("""
+    c.execute(f"""
         CREATE TABLE IF NOT EXISTS packages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_pk},
             batch_id INTEGER NOT NULL,
             accountant_user_id INTEGER,
             company_id INTEGER NOT NULL,
@@ -131,53 +203,59 @@ def init_db():
             year INTEGER NOT NULL,
             month INTEGER NOT NULL,
             package_number INTEGER NOT NULL DEFAULT 1,
-            status TEXT DEFAULT 'submitted', -- 'submitted', 'downloaded', 'completed'
+            status TEXT DEFAULT 'submitted',
             doc_count INTEGER DEFAULT 0,
-            submitted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            downloaded_at DATETIME,
-            completed_at DATETIME,
+            submitted_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
+            downloaded_at {dt_type},
+            completed_at {dt_type},
             FOREIGN KEY (batch_id) REFERENCES batches(id),
             FOREIGN KEY (company_id) REFERENCES companies(id),
             FOREIGN KEY (location_id) REFERENCES locations(id)
         )
     """)
 
-    # 7. Export Files (Генерирани Microinvest .xls / .csv файлове)
-    c.execute("""
+    # 7. Export Files (Генерирани Microinvest .xls / Z-отчет файлове)
+    c.execute(f"""
         CREATE TABLE IF NOT EXISTS export_files (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_pk},
             batch_id INTEGER NOT NULL,
             package_id INTEGER,
-            file_type TEXT NOT NULL, -- 'purchase_xls', 'sale_xls', 'bank_xls', 'report_md'
+            file_type TEXT NOT NULL,
             filename TEXT NOT NULL,
             file_path TEXT NOT NULL,
-            file_data BLOB,
+            file_data {blob_type},
             doc_count INTEGER DEFAULT 0,
-            downloaded_at DATETIME,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            downloaded_at {dt_type},
+            created_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (batch_id) REFERENCES batches(id),
             FOREIGN KEY (package_id) REFERENCES packages(id)
         )
     """)
 
-    c.execute("PRAGMA table_info(export_files)")
-    exp_cols = [row["name"] for row in c.fetchall()]
-    if "package_id" not in exp_cols:
-        c.execute("ALTER TABLE export_files ADD COLUMN package_id INTEGER")
-    if "file_data" not in exp_cols:
-        c.execute("ALTER TABLE export_files ADD COLUMN file_data BLOB")
-    if "doc_count" not in exp_cols:
-        c.execute("ALTER TABLE export_files ADD COLUMN doc_count INTEGER DEFAULT 0")
-    if "downloaded_at" not in exp_cols:
-        c.execute("ALTER TABLE export_files ADD COLUMN downloaded_at DATETIME")
+    # Safe migrations for existing SQLite databases
+    if not pg:
+        c.execute("PRAGMA table_info(companies)")
+        comp_cols = [row["name"] for row in c.fetchall()]
+        if "accountant_user_id" not in comp_cols:
+            c.execute("ALTER TABLE companies ADD COLUMN accountant_user_id INTEGER")
 
-    # Ensure existing companies without accountant_user_id are linked to their accountant user
-    c.execute("SELECT id FROM users WHERE role = 'accountant' ORDER BY id ASC LIMIT 1")
-    default_acc = c.fetchone()
-    if default_acc:
-        c.execute("UPDATE companies SET accountant_user_id = ? WHERE accountant_user_id IS NULL", (default_acc["id"],))
+        c.execute("PRAGMA table_info(documents)")
+        doc_cols = [row["name"] for row in c.fetchall()]
+        if "file_data" not in doc_cols:
+            c.execute("ALTER TABLE documents ADD COLUMN file_data BLOB")
+        if "package_id" not in doc_cols:
+            c.execute("ALTER TABLE documents ADD COLUMN package_id INTEGER")
 
-    conn.commit()
+        c.execute("PRAGMA table_info(export_files)")
+        exp_cols = [row["name"] for row in c.fetchall()]
+        if "package_id" not in exp_cols:
+            c.execute("ALTER TABLE export_files ADD COLUMN package_id INTEGER")
+        if "file_data" not in exp_cols:
+            c.execute("ALTER TABLE export_files ADD COLUMN file_data BLOB")
+        if "doc_count" not in exp_cols:
+            c.execute("ALTER TABLE export_files ADD COLUMN doc_count INTEGER DEFAULT 0")
+        if "downloaded_at" not in exp_cols:
+            c.execute("ALTER TABLE export_files ADD COLUMN downloaded_at DATETIME")
 
     # Seed initial pilot company and users if empty
     c.execute("SELECT COUNT(*) as count FROM companies")
@@ -218,6 +296,9 @@ def init_db():
             INSERT INTO users (username, password_hash, role, company_id, full_name)
             VALUES (?, ?, ?, ?, ?)
         """, ("kantora", hash_password("kantora123"), "accountant", company_id, "Счетоводна Кантора „Експерт“ ООД"))
+        kantora_id = c.lastrowid
+
+        c.execute("UPDATE companies SET accountant_user_id = ? WHERE id = ?", (kantora_id, company_id))
 
         c.execute("""
             INSERT INTO users (username, password_hash, role, company_id, location_id, full_name)
@@ -225,16 +306,20 @@ def init_db():
         """, ("magazin1", hash_password("1234"), "employee", company_id, loc1_id, "Служител Обект 1 (Дружба)"))
 
         # Initial Active Batch: Nov 2026
-        now = datetime.now()
         c.execute("""
             INSERT INTO batches (company_id, location_id, year, month, status)
             VALUES (?, ?, ?, ?, ?)
         """, (company_id, loc1_id, 2026, 11, "collecting"))
 
-        conn.commit()
+    # Ensure existing companies without accountant_user_id are linked to their accountant user
+    c.execute("SELECT id FROM users WHERE role = 'accountant' ORDER BY id ASC LIMIT 1")
+    default_acc = c.fetchone()
+    if default_acc:
+        c.execute("UPDATE companies SET accountant_user_id = ? WHERE accountant_user_id IS NULL", (default_acc["id"],))
 
+    conn.commit()
     conn.close()
 
 if __name__ == "__main__":
     init_db()
-    print("Database initialized successfully!")
+    print("Database initialized successfully! (PostgreSQL)" if is_postgres() else "Database initialized successfully! (SQLite)")
