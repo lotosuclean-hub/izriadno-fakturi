@@ -436,8 +436,8 @@
           <span class="text-[11px] text-slate-500">След сваляне файлът автоматично се изчиства в История</span>
         </div>
 
-        <!-- The 3 Separate Download Cards (Покупки, Продажби, Банка) -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <!-- The 4 Separate Cards (Покупки, Продажби, Банка, Месечен Z-отчет) -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
 
           <!-- Card 1: Фактури Покупки -->
           <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 space-y-4 shadow-xl flex flex-col justify-between">
@@ -458,15 +458,15 @@
             </div>
           </div>
 
-          <!-- Card 2: Продажби & Z-отчет -->
+          <!-- Card 2: Продажби -->
           <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 space-y-4 shadow-xl flex flex-col justify-between">
             <div>
               <div class="flex items-center justify-between mb-3">
                 <div class="flex items-center gap-2.5">
                   <span class="text-2xl">📤</span>
                   <div>
-                    <h3 class="font-bold text-sm text-white">Продажби & Z-отчет</h3>
-                    <p class="text-[11px] text-slate-400">Приходи от каса и ПОС</p>
+                    <h3 class="font-bold text-sm text-white">Фактури Продажби</h3>
+                    <p class="text-[11px] text-slate-400">Издадени фактури</p>
                   </div>
                 </div>
                 <span id="card-prodajbi-count" class="text-xs font-bold text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-full">0 нови</span>
@@ -492,6 +492,25 @@
               </div>
               <div id="exports-list-bank" class="space-y-2 text-xs">
                 <p class="text-[11px] text-slate-500 py-5 text-center bg-slate-950/40 rounded-xl border border-dashed border-slate-800">Няма нови готови файлове.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4: Месечен Z-отчет (Оригинална снимка без .xls обработка) -->
+          <div class="bg-slate-900/90 p-5 rounded-2xl border border-amber-500/25 space-y-4 shadow-xl flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="text-2xl">🧾</span>
+                  <div>
+                    <h3 class="font-bold text-sm text-white">Месечен отчет</h3>
+                    <p class="text-[11px] text-slate-400">Z-отчет от касов апарат</p>
+                  </div>
+                </div>
+                <span id="card-zreport-count" class="text-xs font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">0 нови</span>
+              </div>
+              <div id="exports-list-zreport" class="space-y-2 text-xs">
+                <p class="text-[11px] text-slate-500 py-5 text-center bg-slate-950/40 rounded-xl border border-dashed border-slate-800">Няма получен месечен отчет.</p>
               </div>
             </div>
           </div>
@@ -544,8 +563,8 @@
         </div>
       </div>
 
-      <!-- Hidden file input for returning processed .xls strictly to a specific package -->
-      <input type="file" id="admin-result-upload-input" accept=".xls,.xlsx,.csv" class="hidden" onchange="handleAdminResultFileSelected(this)">
+      <!-- Hidden file input for returning processed .xls or Z-report strictly to a specific package -->
+      <input type="file" id="admin-result-upload-input" accept=".xls,.xlsx,.csv,.jpg,.jpeg,.png,.pdf" class="hidden" onchange="handleAdminResultFileSelected(this)">
 
       <!-- LIVE QUEUE: ALL PACKAGES BY ACCOUNTANT / COMPANY / LOCATION -->
       <div class="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
@@ -1620,17 +1639,19 @@
       const purchEl = document.getElementById('exports-list-purchase');
       const saleEl = document.getElementById('exports-list-sale');
       const bankEl = document.getElementById('exports-list-bank');
+      const zrepEl = document.getElementById('exports-list-zreport');
       const histEl = document.getElementById('acc-downloaded-history-list');
       const newBadge = document.getElementById('acc-new-exports-badge');
       const histCount = document.getElementById('acc-history-count');
-      if (!purchEl || !saleEl || !bankEl || !histEl) return;
+      if (!purchEl || !saleEl || !bankEl || !zrepEl || !histEl) return;
 
       const active = exportsList.filter(e => !e.downloaded_at);
       const history = exportsList.filter(e => !!e.downloaded_at);
 
-      const purchActive = active.filter(e => e.file_type !== 'bank_xls' && e.file_type !== 'sale_xls');
+      const purchActive = active.filter(e => e.file_type !== 'bank_xls' && e.file_type !== 'sale_xls' && e.file_type !== 'z_report');
       const saleActive = active.filter(e => e.file_type === 'sale_xls');
       const bankActive = active.filter(e => e.file_type === 'bank_xls');
+      const zrepActive = active.filter(e => e.file_type === 'z_report');
 
       if (newBadge) newBadge.innerText = `${active.length} нови`;
       if (histCount) histCount.innerText = history.length;
@@ -1638,9 +1659,11 @@
       const c1 = document.getElementById('card-pokupki-count');
       const c2 = document.getElementById('card-prodajbi-count');
       const c3 = document.getElementById('card-banka-count');
+      const c4 = document.getElementById('card-zreport-count');
       if (c1) c1.innerText = `${purchActive.length} нови`;
       if (c2) c2.innerText = `${saleActive.length} нови`;
       if (c3) c3.innerText = `${bankActive.length} нови`;
+      if (c4) c4.innerText = `${zrepActive.length} нови`;
 
       const renderCardList = (items, btnColorClass) => {
         if (items.length === 0) {
@@ -1670,16 +1693,51 @@
       saleEl.innerHTML = renderCardList(saleActive, 'bg-cyan-600/25 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40');
       bankEl.innerHTML = renderCardList(bankActive, 'bg-purple-600/25 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/40');
 
+      // Card 4: Месечен Z-отчет (with Full-Screen Preview + Download)
+      if (zrepActive.length === 0) {
+        zrepEl.innerHTML = `<p class="text-[11px] text-slate-500 py-5 text-center bg-slate-950/40 rounded-xl border border-dashed border-slate-800">Няма получен месечен отчет.</p>`;
+      } else {
+        zrepEl.innerHTML = zrepActive.map(e => {
+          const safeName = (e.filename || 'Месечен отчет').replace(/'/g, "\\'");
+          const pkgLabel = e.package_number ? `Пратка №${e.package_number}` : 'Z-отчет';
+          return `
+            <div class="p-3 rounded-xl bg-slate-950/70 border border-amber-500/30 space-y-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="font-bold text-white text-xs truncate" title="${e.filename}">${e.filename}</p>
+                  <p class="text-[10px] text-slate-400 mt-0.5">${pkgLabel} • ${e.created_at || ''}</p>
+                </div>
+                <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 shrink-0">НОВ</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button onclick="openExportPreview(${e.id}, '${safeName}', '${e.created_at || ''}')" class="flex-1 py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/40 text-xs font-bold flex items-center justify-center gap-1 transition-all active:scale-95">
+                  <span>🔍</span> Преглед
+                </button>
+                <button onclick="downloadExportById(${e.id})" class="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold flex items-center justify-center transition-all active:scale-95" title="Изтегли и прибери в История">
+                  <span>⬇️</span>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
       if (history.length === 0) {
         histEl.innerHTML = `<p class="text-xs text-slate-500 py-3 text-center">Все още няма изтеглени файлове.</p>`;
       } else {
         histEl.innerHTML = history.map(e => {
           const pkgLabel = e.package_number ? `Пратка №${e.package_number}` : 'Файл';
+          const safeName = (e.filename || 'Файл').replace(/'/g, "\\'");
           const typeTag = e.file_type === 'bank_xls'
             ? '<span class="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 text-[10px]">🏦 Банка</span>'
             : e.file_type === 'sale_xls'
               ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[10px]">📤 Продажби</span>'
-              : '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px]">📥 Покупки</span>';
+              : e.file_type === 'z_report'
+                ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">🧾 Z-отчет</span>'
+                : '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px]">📥 Покупки</span>';
+          const previewBtn = e.file_type === 'z_report'
+            ? `<button onclick="openExportPreview(${e.id}, '${safeName}', '${e.created_at || ''}')" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[11px] font-semibold transition-colors shrink-0">🔍 Преглед</button>`
+            : '';
           return `
             <div class="p-2.5 rounded-xl bg-slate-950/50 border border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs opacity-80 hover:opacity-100 transition-opacity">
               <div class="flex items-center gap-2 min-w-0">
@@ -1689,13 +1747,65 @@
                   <p class="text-[10px] text-slate-500">${pkgLabel} • Изтеглен на ${e.downloaded_at}</p>
                 </div>
               </div>
-              <button onclick="downloadExportById(${e.id})" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-semibold transition-colors shrink-0">
-                ⬇️ Свали пак
-              </button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${previewBtn}
+                <button onclick="downloadExportById(${e.id})" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-semibold transition-colors">
+                  ⬇️ Свали пак
+                </button>
+              </div>
             </div>
           `;
         }).join('');
       }
+    }
+
+    function openExportPreview(exportId, filename, createdAt) {
+      const modal = document.getElementById('modal-view-document');
+      const title = document.getElementById('doc-preview-title');
+      const meta = document.getElementById('doc-preview-meta');
+      const img = document.getElementById('doc-preview-img');
+      const pdfBox = document.getElementById('doc-preview-pdf');
+      const pdfLink = document.getElementById('doc-preview-pdf-link');
+      const extLink = document.getElementById('doc-preview-external');
+      const loader = document.getElementById('doc-preview-loader');
+      const errBox = document.getElementById('doc-preview-error');
+      const zoomControls = document.getElementById('doc-zoom-controls');
+
+      previewZoom = 1.0;
+      previewRotation = 0;
+      applyPreviewTransform();
+
+      const fileUrl = `/api/exports/${exportId}/download?inline=true&t=${Date.now()}`;
+      title.innerText = filename;
+      meta.innerText = `Месечен Z-отчет • ${createdAt}`;
+      extLink.href = fileUrl;
+      if (errBox) errBox.classList.add('hidden');
+
+      if (filename.toLowerCase().endsWith('.pdf')) {
+        img.classList.add('hidden');
+        if (loader) loader.classList.add('hidden');
+        if (zoomControls) zoomControls.classList.add('hidden');
+        pdfBox.classList.remove('hidden');
+        pdfLink.href = fileUrl;
+      } else {
+        pdfBox.classList.add('hidden');
+        img.classList.add('hidden');
+        if (zoomControls) zoomControls.classList.remove('hidden');
+        if (loader) loader.classList.remove('hidden');
+        img.onload = () => {
+          if (loader) loader.classList.add('hidden');
+          if (errBox) errBox.classList.add('hidden');
+          img.classList.remove('hidden');
+        };
+        img.onerror = () => {
+          if (loader) loader.classList.add('hidden');
+          img.classList.add('hidden');
+          if (errBox) errBox.classList.remove('hidden');
+        };
+        img.src = fileUrl;
+      }
+
+      modal.classList.remove('hidden');
     }
 
     function toggleDownloadedHistory() {
@@ -1904,7 +2014,11 @@
       }
 
       const lowerName = (file.name || '').toLowerCase();
-      const detectedType = lowerName.includes('bank') ? 'bank_xls' : ((lowerName.includes('prodajb') || lowerName.includes('sale')) ? 'sale_xls' : 'purchase_xls');
+      const detectedType = (lowerName.includes('z_otchet') || lowerName.includes('z-otchet') || lowerName.includes('zreport') || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.png'))
+        ? 'z_report'
+        : lowerName.includes('bank')
+          ? 'bank_xls'
+          : ((lowerName.includes('prodajb') || lowerName.includes('sale')) ? 'sale_xls' : 'purchase_xls');
 
       const fd = new FormData();
       fd.append('file', file);

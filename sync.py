@@ -127,8 +127,12 @@ def cmd_push(server: str):
         if ".uploaded" in files:
             continue
 
-        xls_files = [f for f in files if f.lower().endswith((".xls", ".xlsx", ".csv"))]
-        if not xls_files:
+        result_files = [
+            f for f in files
+            if f.lower().endswith((".xls", ".xlsx", ".csv", ".jpg", ".jpeg", ".png", ".pdf"))
+            and f != "manifest.json"
+        ]
+        if not result_files:
             continue
 
         with open(os.path.join(root, "manifest.json"), "r", encoding="utf-8") as mf:
@@ -141,12 +145,20 @@ def cmd_push(server: str):
         doc_count = manifest.get("doc_count", 0)
 
         all_ok = True
-        for fname in xls_files:
+        for fname in result_files:
             fpath = os.path.join(root, fname)
             with open(fpath, "rb") as fp:
                 file_bytes = fp.read()
 
-            file_type = "bank_xls" if "bank" in fname.lower() else ("sale_xls" if "prodajb" in fname.lower() or "sale" in fname.lower() else "purchase_xls")
+            low = fname.lower()
+            if "z_otchet" in low or "z-otchet" in low or "zreport" in low or low.endswith((".jpg", ".jpeg", ".png")):
+                file_type = "z_report"
+            elif "bank" in low:
+                file_type = "bank_xls"
+            elif "prodajb" in low or "sale" in low:
+                file_type = "sale_xls"
+            else:
+                file_type = "purchase_xls"
             fields = {
                 "file_type": file_type,
                 "doc_count": doc_count,

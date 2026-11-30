@@ -822,9 +822,9 @@ async def admin_upload_package_result(
         "message": f"Готовият файл „{safe_name}“ е върнат успешно в профила на {pkg['company_name']} — {pkg['location_name']} (Пратка №{pkg['package_number']})!"
     }
 
-# ----------------- Individual Export Download (Marks as Downloaded -> Clears Active List) -----------------
+# ----------------- Individual Export Download / Preview (Marks as Downloaded -> Clears Active List) -----------------
 @app.get("/api/exports/{export_id}/download")
-def download_export_by_id(export_id: int):
+def download_export_by_id(export_id: int, inline: bool = False):
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT id, filename, file_path, file_data, downloaded_at FROM export_files WHERE id = ?", (export_id,))
@@ -842,18 +842,29 @@ def download_export_by_id(export_id: int):
         conn.close()
         raise HTTPException(status_code=404, detail="Съдържанието на файла липсва на сървъра")
 
-    # Mark as downloaded so it clears from active downloads and moves into History
-    if not exp["downloaded_at"]:
+    fname_low = (exp["filename"] or "").lower()
+    if fname_low.endswith((".jpg", ".jpeg")):
+        media_type = "image/jpeg"
+    elif fname_low.endswith(".png"):
+        media_type = "image/png"
+    elif fname_low.endswith(".pdf"):
+        media_type = "application/pdf"
+    else:
+        media_type = "application/vnd.ms-excel"
+
+    # Mark as downloaded ONLY on actual download (not when previewing inline)
+    if not inline and not exp["downloaded_at"]:
         c.execute("UPDATE export_files SET downloaded_at = ? WHERE id = ?", (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), export_id))
         conn.commit()
     conn.close()
 
     from urllib.parse import quote
     encoded_name = quote(exp["filename"])
+    disp = "inline" if inline else "attachment"
     return Response(
         content=file_bytes,
-        media_type="application/vnd.ms-excel",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}"}
+        media_type=media_type,
+        headers={"Content-Disposition": f"{disp}; filename*=UTF-8''{encoded_name}"}
     )
 
 # ----------------- Process Batch (Admin AI & Microinvest Export) -----------------
