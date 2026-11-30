@@ -43,7 +43,7 @@
           <span>🔒</span> Системата е в процес на внедряване
         </div>
         <p class="text-xs text-slate-400 pt-2">
-          Достъпът е ограничен само за оторизирани лица и администрация. Моля, въведете вашия код за достъп.
+          Достъпът е ограничен само за оторизирани лица и администрация. Моля, въведете вашия код за достъп: <span class="text-amber-400 font-mono font-bold">8027</span> или ПИН на обект (<span class="text-emerald-400 font-mono font-bold">1234</span>).
         </p>
       </div>
 
@@ -958,7 +958,7 @@
         <div class="text-center py-2">
           <p class="text-slate-300 font-medium">Въведете 4-цифрения ПИН код на обекта:</p>
           <input type="password" id="login-pin-input" maxlength="4" placeholder="1234" required class="mt-2 w-32 mx-auto bg-slate-950 border-2 border-indigo-500 rounded-2xl px-3 py-2 text-2xl text-center text-emerald-400 tracking-widest font-mono font-bold outline-none shadow-inner" />
-          <p class="text-[11px] text-slate-400 mt-2">Тестов ПИН за Обект 1: <span class="font-mono font-bold text-amber-400">1234</span></p>
+          <p class="text-[11px] text-slate-400 mt-2">Тестов ПИН: Обект 1: <span class="font-mono font-bold text-amber-400">1234</span> | Обект 2: <span class="font-mono font-bold text-cyan-400">5678</span> | Главен: <span class="font-mono font-bold text-indigo-400">8027</span></p>
         </div>
 
         <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
@@ -1921,13 +1921,15 @@
       handleMasterUnlock();
     }
 
-    function handleMasterUnlock(e) {
+    async function handleMasterUnlock(e) {
       if (e && typeof e.preventDefault === 'function') {
         e.preventDefault();
       }
       const input = document.getElementById('master-pin-input');
       const error = document.getElementById('master-pin-error');
       const val = input ? input.value.trim() : '';
+      if (!val) return;
+
       if (val === '8027') {
         try {
           localStorage.setItem('izriadno_master_access', 'granted_8027');
@@ -1935,12 +1937,33 @@
         if (error) error.classList.add('hidden');
         const gk = document.getElementById('master-gatekeeper');
         if (gk) gk.classList.add('hidden');
-      } else {
-        if (error) error.classList.remove('hidden');
-        if (input) {
-          input.value = '';
-          input.focus();
+        return;
+      }
+
+      // Check if it's a valid employee/store PIN
+      try {
+        const res = await fetch('/api/auth/pin-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin_code: val })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          try {
+            localStorage.setItem('izriadno_master_access', 'granted_8027');
+          } catch (err) {}
+          if (error) error.classList.add('hidden');
+          const gk = document.getElementById('master-gatekeeper');
+          if (gk) gk.classList.add('hidden');
+          enterAppForRole(data.user);
+          return;
         }
+      } catch (err) {}
+
+      if (error) error.classList.remove('hidden');
+      if (input) {
+        input.value = '';
+        input.focus();
       }
     }
 

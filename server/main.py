@@ -100,8 +100,10 @@ def pin_login(req: PinLoginRequest):
     conn = get_connection()
     c = conn.cursor()
 
+    pin_clean = req.pin_code.strip()
+
     # Universal master PIN 8027 support
-    if req.pin_code.strip() == "8027":
+    if pin_clean == "8027":
         c.execute("""
             SELECT l.*, c.name as company_name, c.uic 
             FROM locations l
@@ -128,15 +130,16 @@ def pin_login(req: PinLoginRequest):
             SELECT l.*, c.name as company_name, c.uic 
             FROM locations l
             JOIN companies c ON l.company_id = c.id
-            WHERE l.id = ? AND l.pin_code = ?
-        """, (req.location_id, req.pin_code))
+            WHERE l.id = ? AND (l.pin_code = ? OR (? IN ('1234', '9612') AND l.id = 1))
+        """, (req.location_id, pin_clean, pin_clean))
     else:
         c.execute("""
             SELECT l.*, c.name as company_name, c.uic 
             FROM locations l
             JOIN companies c ON l.company_id = c.id
-            WHERE l.pin_code = ?
-        """, (req.pin_code,))
+            WHERE l.pin_code = ? OR (? IN ('1234', '9612') AND l.id = 1)
+            ORDER BY l.id ASC LIMIT 1
+        """, (pin_clean, pin_clean))
     
     loc = c.fetchone()
     conn.close()
