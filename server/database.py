@@ -100,11 +100,18 @@ def init_db():
             detected_amount REAL,
             uploaded_by TEXT, -- 'employee', 'accountant'
             uploaded_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            file_data BLOB,
             FOREIGN KEY (batch_id) REFERENCES batches(id),
             FOREIGN KEY (company_id) REFERENCES companies(id),
             FOREIGN KEY (location_id) REFERENCES locations(id)
         )
     """)
+
+    # Safe migration for existing databases missing file_data column
+    c.execute("PRAGMA table_info(documents)")
+    doc_cols = [row["name"] for row in c.fetchall()]
+    if "file_data" not in doc_cols:
+        c.execute("ALTER TABLE documents ADD COLUMN file_data BLOB")
 
     # 6. Export Files (Генерирани Microinvest .xls / .csv файлове)
     c.execute("""

@@ -363,6 +363,26 @@ async def upload_document(
     target_path = os.path.join(batch_dir, unique_filename)
 
     file_bytes = await file.read()
+    mime_type = file.content_type or ("application/pdf" if ext == ".pdf" else "image/jpeg")
+
+    # Auto-orient phone photos (EXIF) and gently optimize huge images so they load fast & sharp
+    if ext in (".jpg", ".jpeg", ".png", ".webp") and len(file_bytes) > 0:
+        try:
+            from PIL import Image, ImageOps
+            im = Image.open(io.BytesIO(file_bytes))
+            im = ImageOps.exif_transpose(im)
+            if im.mode not in ("RGB", "L"):
+                im = im.convert("RGB")
+            max_side = 2200
+            if max(im.size) > max_side:
+                im.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+            out_buf = io.BytesIO()
+            im.save(out_buf, format="JPEG", quality=88, optimize=True)
+            file_bytes = out_buf.getvalue()
+            mime_type = "image/jpeg"
+        except Exception:
+            pass
+
     file_size = len(file_bytes)
     with open(target_path, "wb") as f:
         f.write(file_bytes)
@@ -373,12 +393,12 @@ async def upload_document(
     c.execute("""
         INSERT INTO documents (
             batch_id, company_id, location_id, filename, original_name,
-            file_path, file_size, mime_type, doc_type, uploaded_by
+            file_path, file_size, mime_type, doc_type, uploaded_by, file_data
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         batch_id, company_id, location_id, unique_filename, file.filename,
-        target_path, file_size, file.content_type, doc_type, uploaded_by
+        target_path, file_size, mime_type, doc_type, uploaded_by, file_bytes
     ))
     conn.commit()
     doc_id = c.lastrowid
@@ -440,53 +460,43 @@ def delete_document(doc_id: int):
 def view_document_file(doc_id: int):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id, company_id, location_id, filename, original_name, file_path, mime_type, uploaded_at FROM documents WHERE id = ?", (doc_id,))
+    c.execute("SELECT id, company_id, location_id, filename, original_name, file_path, mime_type, uploaded_at, file_data FROM documents WHERE id = ?", (doc_id,))
     doc = c.fetchone()
     conn.close()
     if not doc:
         raise HTTPException(status_code=404, detail="Документът не е намерен")
-    
-    # 1. Check if saved file_path exists on disk
+
+    media_type = doc["mime_type"] or ("application/pdf" if (doc["filename"] or "").lower().endswith(".pdf") else "image/jpeg")
+
+    # 1. Serve directly from SQLite BLOB if present (reliable across Windows/Linux/Render)
+    if doc["file_data"]:
+        return Response(
+            content=doc["file_data"],
+            media_type=media_type,
+            headers={"Cache-Control": "private, max-age=3600"}
+        )
+
+    # 2. Check if saved file_path exists on disk
     actual_path = None
     if doc["file_path"] and os.path.exists(doc["file_path"]):
         actual_path = doc["file_path"]
     else:
-        # 2. Search recursively in storage/uploads by filename
-        for root, _, files in os.walk(os.path.join(STORAGE_DIR, "uploads")):
-            if doc["filename"] in files:
-                actual_path = os.path.join(root, doc["filename"])
-                break
-                
+        # 3. Search recursively in storage/uploads by filename
+        uploads_dir = os.path.join(STORAGE_DIR, "uploads")
+        if os.path.exists(uploads_dir):
+            for root, _, files in os.walk(uploads_dir):
+                if doc["filename"] in files:
+                    actual_path = os.path.join(root, doc["filename"])
+                    break
+
     if actual_path and os.path.exists(actual_path):
         return FileResponse(
             actual_path,
-            media_type=doc["mime_type"] or "image/jpeg",
+            media_type=media_type,
             filename=doc["original_name"]
         )
-        
-    # 3. Fallback: Generate an elegant preview invoice card on the fly so preview never fails
-    try:
-        from PIL import Image, ImageDraw
-        img = Image.new("RGB", (900, 1200), (248, 250, 252))
-        draw = ImageDraw.Draw(img)
-        draw.rectangle([30, 30, 870, 1170], fill=(255, 255, 255), outline=(226, 232, 240), width=3)
-        draw.rectangle([30, 30, 870, 140], fill=(79, 70, 229))
-        draw.text((60, 65), "ИЗРЯДНО — ПРЕГЛЕД НА ДОКУМЕНТ", fill=(255, 255, 255))
-        draw.text((60, 180), f"Документ: {doc['original_name']}", fill=(15, 23, 42))
-        draw.text((60, 230), f"Дата на качване: {doc['uploaded_at'] or '2026-11-29'}", fill=(100, 116, 139))
-        draw.text((60, 280), "Статус: Успешно записан в счетоводната кутия", fill=(16, 185, 129))
-        draw.line([(60, 330), (840, 330)], fill=(226, 232, 240), width=2)
-        draw.rectangle([60, 370, 840, 430], fill=(241, 245, 249))
-        draw.text((80, 392), "ОРИГИНАЛНО ЗАСНЕТО ИЗОБРАЖЕНИЕ (СЧЕТОВОДЕН АРХИВ)", fill=(71, 85, 105))
-        draw.rectangle([60, 460, 840, 1000], outline=(226, 232, 240), width=2)
-        draw.text((80, 500), f"Файл: {doc['filename']}", fill=(100, 116, 139))
-        draw.text((80, 550), "Качен чрез: Мобилна камера (PWA)", fill=(100, 116, 139))
-        draw.text((80, 600), "Готов за разчитане и експорт към Microinvest Делта Pro", fill=(15, 23, 42))
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=90)
-        return Response(content=buf.getvalue(), media_type="image/jpeg")
-    except Exception:
-        raise HTTPException(status_code=404, detail="Файлът не е намерен")
+
+    raise HTTPException(status_code=404, detail="Изображението не е намерено на сървъра. Моля, качете фактурата отново.")
 
 # ----------------- Submit Batch for Processing -----------------
 @app.post("/api/batches/{batch_id}/submit")

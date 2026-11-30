@@ -1012,35 +1012,47 @@
   <!-- ========================================== -->
   <!-- MODAL: DOCUMENT PHOTO PREVIEW (LIGHTBOX)   -->
   <!-- ========================================== -->
-  <div id="modal-view-document" class="hidden fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-3 md:p-6" onclick="closeDocPreviewDirect()">
-    <div class="relative max-w-4xl w-full max-h-[92vh] bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden" onclick="event.stopPropagation()">
+  <div id="modal-view-document" class="hidden fixed inset-0 z-[100] bg-black/92 backdrop-blur-md flex flex-col items-center justify-center p-2 md:p-4" onclick="closeDocPreviewDirect()">
+    <div class="relative w-[96vw] h-[94vh] bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden" onclick="event.stopPropagation()">
       
-      <!-- Modal Header -->
-      <div class="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
-        <div class="flex items-center gap-2.5 truncate">
-          <span class="text-xl">🔍</span>
-          <div class="truncate">
+      <!-- Modal Header + Zoom Controls -->
+      <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950/90 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-xl shrink-0">🔍</span>
+          <div class="min-w-0">
             <h3 id="doc-preview-title" class="font-bold text-sm md:text-base text-white truncate">Преглед на документ</h3>
             <p id="doc-preview-meta" class="text-[11px] text-slate-400">Зареждане на данни...</p>
           </div>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <!-- Zoom & Rotate Toolbar -->
+          <div id="doc-zoom-controls" class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-xl p-1">
+            <button type="button" onclick="adjustPreviewZoom(-0.25)" class="w-8 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm flex items-center justify-center transition-colors" title="Намали">−</button>
+            <button type="button" onclick="resetPreviewZoom()" id="doc-zoom-label" class="px-2 h-7 rounded-lg hover:bg-slate-800 text-xs font-mono font-bold text-indigo-300 transition-colors" title="Нулирай мащаба">100%</button>
+            <button type="button" onclick="adjustPreviewZoom(0.25)" class="w-8 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm flex items-center justify-center transition-colors" title="Увеличи">+</button>
+            <button type="button" onclick="rotatePreviewImage()" class="w-8 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm flex items-center justify-center transition-colors ml-0.5" title="Завърти на 90°">↻</button>
+          </div>
           <a id="doc-preview-external" href="#" target="_blank" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors" title="Отвори в нов таб">
             <span>↗</span> <span class="hidden sm:inline">Нов таб</span>
           </a>
-          <button onclick="closeDocPreviewDirect()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center text-sm font-bold transition-colors">
+          <button onclick="closeDocPreviewDirect()" class="w-8 h-8 rounded-full bg-rose-600/80 hover:bg-rose-600 text-white flex items-center justify-center text-sm font-bold transition-colors" title="Затвори">
             ✕
           </button>
         </div>
       </div>
 
       <!-- Modal Body (Image or PDF) -->
-      <div class="flex-1 overflow-auto p-4 flex items-center justify-center bg-slate-950/40 min-h-[300px] relative">
-        <div id="doc-preview-loader" class="text-indigo-400 font-bold text-sm flex items-center gap-2">
+      <div id="doc-preview-scroll" class="flex-1 overflow-auto p-3 flex items-start justify-center bg-slate-950 relative" onwheel="handlePreviewWheel(event)">
+        <div id="doc-preview-loader" class="my-auto text-indigo-400 font-bold text-sm flex items-center gap-2">
           <span class="animate-spin text-2xl">⏳</span> Зареждане на снимката...
         </div>
-        <img id="doc-preview-img" src="" alt="Фактура" class="max-h-[72vh] w-auto max-w-full rounded-xl object-contain shadow-2xl hidden" />
-        <div id="doc-preview-pdf" class="hidden text-center p-8 space-y-4">
+        <div id="doc-preview-error" class="hidden my-auto text-center p-6 space-y-2">
+          <span class="text-4xl">⚠️</span>
+          <p class="text-sm font-semibold text-rose-400">Снимката не можа да се зареди.</p>
+          <p class="text-xs text-slate-400">Моля, опитайте да я отворите в нов таб или я качете отново.</p>
+        </div>
+        <img id="doc-preview-img" src="" alt="Фактура" onclick="togglePreviewClickZoom()" style="height: 82vh; width: auto; max-width: none; transition: transform 0.15s ease;" class="my-auto rounded-lg shadow-2xl hidden cursor-zoom-in select-none" />
+        <div id="doc-preview-pdf" class="hidden my-auto text-center p-8 space-y-4">
           <span class="text-6xl">📑</span>
           <p class="text-sm font-semibold text-white">Този документ е в PDF формат.</p>
           <a id="doc-preview-pdf-link" href="#" target="_blank" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg transition-all">
@@ -1542,7 +1554,53 @@
       }
     }
 
-    // Document Preview Functions
+    // Document Preview Functions (Full-Screen + Zoom + Rotate)
+    let previewZoom = 1.0;
+    let previewRotation = 0;
+
+    function applyPreviewTransform() {
+      const img = document.getElementById('doc-preview-img');
+      const label = document.getElementById('doc-zoom-label');
+      if (!img) return;
+      const baseHeightVh = 82 * previewZoom;
+      img.style.height = `${baseHeightVh}vh`;
+      img.style.width = 'auto';
+      img.style.transform = previewRotation ? `rotate(${previewRotation}deg)` : '';
+      img.classList.toggle('cursor-zoom-in', previewZoom <= 1.0);
+      img.classList.toggle('cursor-zoom-out', previewZoom > 1.0);
+      if (label) label.innerText = `${Math.round(previewZoom * 100)}%`;
+    }
+
+    function adjustPreviewZoom(delta) {
+      previewZoom = Math.min(4.0, Math.max(0.5, +(previewZoom + delta).toFixed(2)));
+      applyPreviewTransform();
+    }
+
+    function resetPreviewZoom() {
+      previewZoom = 1.0;
+      previewRotation = 0;
+      applyPreviewTransform();
+    }
+
+    function togglePreviewClickZoom() {
+      previewZoom = previewZoom > 1.1 ? 1.0 : 2.0;
+      applyPreviewTransform();
+    }
+
+    function rotatePreviewImage() {
+      previewRotation = (previewRotation + 90) % 360;
+      applyPreviewTransform();
+    }
+
+    function handlePreviewWheel(e) {
+      const img = document.getElementById('doc-preview-img');
+      if (!img || img.classList.contains('hidden')) return;
+      if (e.ctrlKey || Math.abs(e.deltaY) > 0) {
+        e.preventDefault();
+        adjustPreviewZoom(e.deltaY < 0 ? 0.2 : -0.2);
+      }
+    }
+
     function openDocPreview(docId, origName, fileSize, uploadedAt, mimeType) {
       const modal = document.getElementById('modal-view-document');
       const title = document.getElementById('doc-preview-title');
@@ -1552,28 +1610,39 @@
       const pdfLink = document.getElementById('doc-preview-pdf-link');
       const extLink = document.getElementById('doc-preview-external');
       const loader = document.getElementById('doc-preview-loader');
+      const errBox = document.getElementById('doc-preview-error');
+      const zoomControls = document.getElementById('doc-zoom-controls');
+
+      previewZoom = 1.0;
+      previewRotation = 0;
+      applyPreviewTransform();
 
       const fileUrl = `/api/documents/${docId}/view?t=${Date.now()}`;
       title.innerText = origName;
       meta.innerText = `${(fileSize / 1024).toFixed(0)} KB • ${uploadedAt}`;
       extLink.href = fileUrl;
+      if (errBox) errBox.classList.add('hidden');
 
       if (mimeType && mimeType.includes('pdf')) {
         img.classList.add('hidden');
         if (loader) loader.classList.add('hidden');
+        if (zoomControls) zoomControls.classList.add('hidden');
         pdfBox.classList.remove('hidden');
         pdfLink.href = fileUrl;
       } else {
         pdfBox.classList.add('hidden');
         img.classList.add('hidden');
+        if (zoomControls) zoomControls.classList.remove('hidden');
         if (loader) loader.classList.remove('hidden');
         img.onload = () => {
           if (loader) loader.classList.add('hidden');
+          if (errBox) errBox.classList.add('hidden');
           img.classList.remove('hidden');
         };
         img.onerror = () => {
           if (loader) loader.classList.add('hidden');
-          img.classList.remove('hidden');
+          img.classList.add('hidden');
+          if (errBox) errBox.classList.remove('hidden');
         };
         img.src = fileUrl;
       }
@@ -1585,7 +1654,11 @@
       const modal = document.getElementById('modal-view-document');
       if (modal) modal.classList.add('hidden');
       const img = document.getElementById('doc-preview-img');
-      if (img) img.src = '';
+      if (img) {
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
+      }
     }
 
     async function deleteDoc(docId) {
