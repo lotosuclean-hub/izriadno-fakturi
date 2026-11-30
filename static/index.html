@@ -575,6 +575,32 @@
         </div>
       </div>
 
+      <!-- Global Daily Collect & Month Close Automation Bar -->
+      <div class="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+        <div class="flex items-center gap-2.5">
+          <span class="text-xl">⚙️</span>
+          <div>
+            <h4 class="text-xs font-bold text-white uppercase tracking-wider">Глобални действия (Всички фирми и обекти)</h4>
+            <p class="text-[11px] text-slate-400">Автоматично събиране на днешните снимки или затваряне на приключил месец с 1 клик.</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="triggerAdminDailyPull()" class="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95">
+            <span>📥</span> Прибери днешните снимки (Всички)
+          </button>
+          <div class="flex items-center gap-1.5 bg-slate-950 border border-slate-700 rounded-xl p-1">
+            <select id="admin-close-month-select" class="bg-transparent text-white text-xs font-mono px-2 py-1 outline-none">
+              <option value="2026-11">11.2026</option>
+              <option value="2026-12">12.2026</option>
+              <option value="2026-10">10.2026</option>
+            </select>
+            <button onclick="triggerAdminCloseMonthAll()" class="px-3 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-bold flex items-center gap-1 transition-all active:scale-95">
+              <span>🔒</span> Затвори месеца за ВСИЧКИ
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- Hidden file input for returning processed .xls or Z-report strictly to a specific package -->
       <input type="file" id="admin-result-upload-input" accept=".xls,.xlsx,.csv,.jpg,.jpeg,.png,.pdf" class="hidden" onchange="handleAdminResultFileSelected(this)">
 
@@ -2098,6 +2124,34 @@
 
     // ==================== LIVE ADMIN PACKAGE QUEUE ====================
     let pendingAdminUploadTarget = null;
+
+    async function triggerAdminDailyPull() {
+      try {
+        const res = await fetch('/api/admin/daily-pull', { method: 'POST' });
+        const data = await res.json();
+        alert((res.ok && data.success ? '✅ ' : '❌ ') + (data.message || data.detail || 'Готово'));
+        loadAdminPackages();
+      } catch (err) {
+        alert('Грешка при дневно събиране: ' + err.message);
+      }
+    }
+
+    async function triggerAdminCloseMonthAll() {
+      const sel = document.getElementById('admin-close-month-select');
+      const val = sel ? sel.value : '2026-11';
+      const [y, m] = val.split('-');
+      if (!confirm(`Сигурни ли сте, че искате да ЗАТВОРИТЕ месец ${m}.${y} за ВСИЧКИ фирми и обекти?\n\nСлед това всяка закъсняла фактура с дата от ${m}.${y} ще се изпраща отделно като Допълнителна пратка.`)) {
+        return;
+      }
+      try {
+        const res = await fetch(`/api/admin/close-month/${parseInt(y,10)}/${parseInt(m,10)}`, { method: 'POST' });
+        const data = await res.json();
+        alert((res.ok && data.success ? '🔒 ' : '❌ ') + (data.message || data.detail || 'Готово'));
+        loadAdminPackages();
+      } catch (err) {
+        alert('Грешка при затваряне на месеца: ' + err.message);
+      }
+    }
 
     async function loadAdminPackages() {
       const container = document.getElementById('admin-packages-container');

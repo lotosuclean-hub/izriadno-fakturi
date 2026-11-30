@@ -1071,6 +1071,190 @@ async def admin_upload_package_result(
         "message": f"Готовият файл „{safe_name}“ е върнат успешно в профила на {pkg['company_name']} — {pkg['location_name']} (Пратка №{pkg['package_number']})!"
     }
 
+# ----------------- Daily Auto-Collect, Month Status & Global Month Close -----------------
+@app.post("/api/admin/daily-pull")
+def admin_daily_pull():
+    """Автоматично събира всички нови (неизпратени) снимки от ВСИЧКИ фирми и обекти в нови пратки."""
+    conn = get_connection()
+    c = conn.cursor()
+
+    c.execute("""
+        SELECT d.batch_id, COUNT(d.id) as cnt,
+               b.company_id, b.location_id, b.year, b.month,
+               comp.accountant_user_id, comp.name as company_name, comp.uic,
+               loc.name as location_name, loc.code as location_code
+        FROM documents d
+        JOIN batches b ON d.batch_id = b.id
+        JOIN companies comp ON b.company_id = comp.id
+        JOIN locations loc ON b.location_id = loc.id
+        WHERE d.package_id IS NULL
+        GROUP BY d.batch_id, b.company_id, b.location_id, b.year, b.month,
+                 comp.accountant_user_id, comp.name, comp.uic, loc.name, loc.code
+    """)
+    pending_batches = [dict(r) for r in c.fetchall()]
+
+    if not pending_batches:
+        conn.close()
+        return {"success": True, "created_packages": [], "total_docs": 0, "message": "Няма нови несъбрани фактури днес."}
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    created = []
+    total_docs = 0
+
+    for pb in pending_batches:
+        c.execute("SELECT COALESCE(MAX(package_number), 0) as max_num FROM packages WHERE batch_id = ?", (pb["batch_id"],))
+        next_num = c.fetchone()["max_num"] + 1
+
+        c.execute("""
+            INSERT INTO packages (
+                batch_id, accountant_user_id, company_id, location_id,
+                year, month, package_number, status, doc_count, submitted_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?)
+        """, (
+            pb["batch_id"], pb["accountant_user_id"], pb["company_id"], pb["location_id"],
+            pb["year"], pb["month"], next_num, pb["cnt"], now_str
+        ))
+        pkg_id = c.lastrowid
+
+        c.execute("UPDATE documents SET package_id = ? WHERE batch_id = ? AND package_id IS NULL", (pkg_id, pb["batch_id"]))
+        created.append({
+            "package_id": pkg_id,
+            "package_number": next_num,
+            "company_name": pb["company_name"],
+            "uic": pb["uic"],
+            "location_name": pb["location_name"],
+            "doc_count": pb["cnt"]
+        })
+        total_docs += pb["cnt"]
+
+    conn.commit()
+    conn.close()
+    return {
+        "success": True,
+        "created_packages": created,
+        "total_docs": total_docs,
+        "message": f"Събрани са {total_docs} нови фактури в {len(created)} пратки от всички активни обекти!"
+    }
+
+@app.get("/api/admin/month-status/{company_id}/{location_id}/{year}/{month}")
+def admin_get_month_status(company_id: int, location_id: int, year: int, month: int):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT id, status, processed_at
+        FROM batches
+        WHERE company_id = ? AND location_id = ? AND year = ? AND month = ?
+    """, (company_id, location_id, year, month))
+    row = c.fetchone()
+    conn.close()
+    if not row:
+        return {"status": "open", "batch_id": None}
+    is_closed = (row["status"] == "closed")
+    return {"status": "closed" if is_closed else "open", "batch_id": row["id"], "processed_at": row["processed_at"]}
+
+@app.post("/api/admin/close-month/{year}/{month}")
+def admin_close_month_all(year: int, month: int):
+    """Затваря месец (year/month) за ВСИЧКИ фирми и обекти с 1 клик."""
+    conn = get_connection()
+    c = conn.cursor()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    # Ensure a batch exists for every company+location for this month so late-invoice checks see 'closed'
+    c.execute("SELECT id, company_id FROM locations")
+    locs = c.fetchall()
+    closed_count = 0
+    for loc in locs:
+        c.execute("""
+            SELECT id FROM batches
+            WHERE company_id = ? AND location_id = ? AND year = ? AND month = ?
+        """, (loc["company_id"], loc["id"], year, month))
+        existing = c.fetchone()
+        if existing:
+            c.execute("UPDATE batches SET status = 'closed', processed_at = ? WHERE id = ?", (now_str, existing["id"]))
+        else:
+            c.execute("""
+                INSERT INTO batches (company_id, location_id, year, month, status, processed_at)
+                VALUES (?, ?, ?, ?, 'closed', ?)
+            """, (loc["company_id"], loc["id"], year, month, now_str))
+        closed_count += 1
+
+    conn.commit()
+    conn.close()
+    return {
+        "success": True,
+        "closed_locations": closed_count,
+        "message": f"Месец {month:02d}.{year} е ЗАТВОРЕН за всички {closed_count} обекта! Всяка бъдеща фактура с дата от {month:02d}.{year} ще се изпраща отделно като допълнителна пратка."
+    }
+
+@app.post("/api/admin/upload-monthly-result")
+async def admin_upload_monthly_result(
+    company_id: int = Form(...),
+    location_id: int = Form(...),
+    year: int = Form(...),
+    month: int = Form(...),
+    expected_uic: str = Form(...),
+    file_type: str = Form("purchase_xls"),
+    doc_count: int = Form(0),
+    is_supplementary: bool = Form(False),
+    file: UploadFile = File(...)
+):
+    """Тройно-защитено качване на месечен или допълнителен (закъснял) .xls файл директно в правилния период."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT l.id as loc_id, l.name as loc_name, l.code as loc_code,
+               comp.id as comp_id, comp.name as comp_name, comp.uic as comp_uic
+        FROM locations l
+        JOIN companies comp ON l.company_id = comp.id
+        WHERE l.id = ? AND comp.id = ?
+    """, (location_id, company_id))
+    info = c.fetchone()
+    if not info:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Фирмата или обектът не съществуват")
+    if expected_uic.strip() != str(info["comp_uic"]).strip():
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"БЛОКИРАНО ОТ СИГУРНОСТТА: ЕИК не съвпада ({expected_uic} != {info['comp_uic']})!")
+
+    # Get or create target month batch
+    c.execute("""
+        SELECT id FROM batches
+        WHERE company_id = ? AND location_id = ? AND year = ? AND month = ?
+    """, (company_id, location_id, year, month))
+    b = c.fetchone()
+    if b:
+        batch_id = b["id"]
+    else:
+        c.execute("""
+            INSERT INTO batches (company_id, location_id, year, month, status)
+            VALUES (?, ?, ?, ?, ?)
+        """, (company_id, location_id, year, month, "closed" if is_supplementary else "completed"))
+        batch_id = c.lastrowid
+
+    file_bytes = await file.read()
+    exports_dir = os.path.join(STORAGE_DIR, "exports", str(batch_id))
+    os.makedirs(exports_dir, exist_ok=True)
+    safe_name = file.filename or f"Microinvest_{info['comp_uic']}_{info['loc_code']}_{year}-{month:02d}.xls"
+    target_path = os.path.join(exports_dir, safe_name)
+    with open(target_path, "wb") as fp:
+        fp.write(file_bytes)
+
+    c.execute("""
+        INSERT INTO export_files (batch_id, package_id, file_type, filename, file_path, file_data, doc_count, downloaded_at)
+        VALUES (?, NULL, ?, ?, ?, ?, ?, NULL)
+    """, (batch_id, file_type, safe_name, target_path, file_bytes, doc_count))
+    export_id = c.lastrowid
+    conn.commit()
+    conn.close()
+
+    tag = "ДОПЪЛНИТЕЛНА (закъсняла)" if is_supplementary else "МЕСЕЧЕН"
+    return {
+        "success": True,
+        "export_id": export_id,
+        "message": f"[{tag}] Файл „{safe_name}“ е качен в {info['comp_name']} — {info['loc_name']} за период {month:02d}.{year}!"
+    }
+
 # ----------------- Individual Export Download / Preview (Marks as Downloaded -> Clears Active List) -----------------
 @app.get("/api/exports/{export_id}/download")
 def download_export_by_id(export_id: int, inline: bool = False):

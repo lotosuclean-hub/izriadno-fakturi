@@ -200,9 +200,20 @@ def cmd_push(server: str):
     if not uploaded_any:
         print("Няма нови готови .xls файлове за качване в папка gotovi\\.")
 
+def cmd_pull_daily(server: str):
+    """Автоматично събира ВСИЧКИ нови снимки от края на деня (без счетоводителят да е цъкал Изпрати) и ги сваля."""
+    url = f"{server.rstrip('/')}/api/admin/daily-pull"
+    req = urllib.request.Request(url, data=b"", method="POST")
+    with urllib.request.urlopen(req, timeout=25) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    print(data.get("message", "Дневното събиране приключи."))
+    cmd_pull(server)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Синхронизация на Изрядно с локалните папки")
-    parser.add_argument("action", choices=["pull", "push", "status"], help="Действие: pull | push | status")
+    parser.add_argument("action", choices=["pull", "pull-daily", "push", "status", "close-month"], help="Действие: pull | pull-daily | push | status | close-month")
+    parser.add_argument("period", nargs="?", help="Период YYYY-MM (само за close-month, напр. 2026-11)")
     parser.add_argument("--server", default=DEFAULT_SERVER, help="Адрес на сървъра")
     args = parser.parse_args()
 
@@ -210,8 +221,17 @@ def main():
         cmd_status(args.server)
     elif args.action == "pull":
         cmd_pull(args.server)
+    elif args.action == "pull-daily":
+        cmd_pull_daily(args.server)
     elif args.action == "push":
         cmd_push(args.server)
+    elif args.action == "close-month":
+        if not args.period or "-" not in args.period:
+            print("Моля, посочете период във формат YYYY-MM, напр.: python sync.py close-month 2026-11")
+            sys.exit(1)
+        y_str, m_str = args.period.split("-", 1)
+        import ledger
+        ledger.close_month_all(int(y_str), int(m_str), args.server)
 
 if __name__ == "__main__":
     main()
