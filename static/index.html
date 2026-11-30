@@ -43,7 +43,7 @@
           <span>🔒</span> Системата е в процес на внедряване
         </div>
         <p class="text-xs text-slate-400 pt-2">
-          Достъпът е ограничен само за оторизирани лица и администрация. Моля, въведете вашия код за достъп: <span class="text-amber-400 font-mono font-bold">8027</span> или ПИН на обект (<span class="text-emerald-400 font-mono font-bold">1234</span>).
+          Достъпът е ограничен само за оторизирани лица и администрация. Моля, въведете вашия код за достъп.
         </p>
       </div>
 
@@ -935,17 +935,11 @@
       <form id="form-login-accountant" onsubmit="submitAccountantLogin(event)" class="p-6 space-y-4 text-xs">
         <div>
           <label class="block text-slate-300 font-medium mb-1">Потребителско име:</label>
-          <input type="text" id="login-username" value="kantora" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500 font-medium" />
+          <input type="text" id="login-username" placeholder="Потребителско име" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500 font-medium" />
         </div>
         <div>
           <label class="block text-slate-300 font-medium mb-1">Парола:</label>
-          <input type="password" id="login-password" value="kantora123" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
-        </div>
-
-        <div class="p-2.5 bg-indigo-950/40 rounded-xl border border-indigo-500/20 text-[11px] text-indigo-300 space-y-0.5">
-          <p class="font-semibold text-white">Тестови профили за демо:</p>
-          <p>• Счетоводител: <span class="font-mono text-emerald-400">kantora / kantora123</span></p>
-          <p>• Администратор: <span class="font-mono text-cyan-400">admin / admin123</span></p>
+          <input type="password" id="login-password" placeholder="••••••••" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
         </div>
 
         <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
@@ -957,8 +951,8 @@
       <form id="form-login-pin" onsubmit="submitPinFormLogin(event)" class="hidden p-6 space-y-4 text-xs">
         <div class="text-center py-2">
           <p class="text-slate-300 font-medium">Въведете 4-цифрения ПИН код на обекта:</p>
-          <input type="password" id="login-pin-input" maxlength="4" placeholder="1234" required class="mt-2 w-32 mx-auto bg-slate-950 border-2 border-indigo-500 rounded-2xl px-3 py-2 text-2xl text-center text-emerald-400 tracking-widest font-mono font-bold outline-none shadow-inner" />
-          <p class="text-[11px] text-slate-400 mt-2">Тестов ПИН: Обект 1: <span class="font-mono font-bold text-amber-400">1234</span> | Обект 2: <span class="font-mono font-bold text-cyan-400">5678</span> | Главен: <span class="font-mono font-bold text-indigo-400">8027</span></p>
+          <input type="password" id="login-pin-input" maxlength="4" placeholder="••••" required class="mt-2 w-32 mx-auto bg-slate-950 border-2 border-indigo-500 rounded-2xl px-3 py-2 text-2xl text-center text-emerald-400 tracking-widest font-mono font-bold outline-none shadow-inner" />
+          <p class="text-[11px] text-slate-500 mt-2">Кодът се предоставя от счетоводството на фирмата.</p>
         </div>
 
         <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
@@ -993,7 +987,7 @@
         </div>
         <div>
           <label class="block text-slate-300 font-medium mb-1">ЕИК / Булстат:</label>
-          <input type="text" id="reg-uic" placeholder="123456789" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+          <input type="text" id="reg-uic" placeholder="ЕИК / Булстат (9 или 13 цифри)" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
         </div>
         <div>
           <label class="block text-slate-300 font-medium mb-1">Лице за контакт / МОЛ:</label>
@@ -1160,13 +1154,6 @@
         switchLoginTab('pin');
       } else {
         switchLoginTab('accountant');
-        if (roleHint === 'admin') {
-          document.getElementById('login-username').value = 'admin';
-          document.getElementById('login-password').value = 'admin123';
-        } else {
-          document.getElementById('login-username').value = 'kantora';
-          document.getElementById('login-password').value = 'kantora123';
-        }
       }
     }
 
