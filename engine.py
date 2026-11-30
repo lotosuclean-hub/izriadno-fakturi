@@ -216,6 +216,131 @@ def parse_dsk_statement_pdf(pdf_path, config):
     }
 
 
+def is_valid_bg_eik(eik: str) -> bool:
+    """Официален алгоритъм на НАП / Търговски регистър за валидация на 9- и 13-цифрен ЕИК."""
+    s = re.sub(r"\s+", "", str(eik or ""))
+    if not s.isdigit() or len(s) not in (9, 13):
+        return False
+    d = [int(ch) for ch in s]
+
+    # 9-цифрена контролна сума
+    s1 = sum(d[i] * (i + 1) for i in range(8)) % 11
+    if s1 == 10:
+        s1 = sum(d[i] * (i + 3) for i in range(8)) % 11
+        if s1 == 10:
+            s1 = 0
+    if s1 != d[8]:
+        return False
+
+    if len(s) == 9:
+        return True
+
+    # 13-цифрена контролна сума (клон/поделение)
+    w1 = [2, 7, 3, 5]
+    w2 = [4, 9, 5, 7]
+    s2 = sum(d[8 + i] * w1[i] for i in range(4)) % 11
+    if s2 == 10:
+        s2 = sum(d[8 + i] * w2[i] for i in range(4)) % 11
+        if s2 == 10:
+            s2 = 0
+    return s2 == d[12]
+
+
+def is_valid_iban(iban: str) -> bool:
+    """Официален международен алгоритъм ISO 7064 (MOD 97-10) за проверка на IBAN."""
+    s = re.sub(r"\s+", "", str(iban or "")).upper()
+    if len(s) < 15 or len(s) > 34 or not re.match(r"^[A-Z]{2}[0-9]{2}[A-Z0-9]+$", s):
+        return False
+    rearranged = s[4:] + s[:4]
+    numeric = "".join(str(ord(ch) - 55) if ch.isalpha() else ch for ch in rearranged)
+    return int(numeric) % 97 == 1
+
+
+def validate_invoices(rows, own_uic: str = None):
+    """
+    Изпълнява 5-степенна математическа и логическа проверка на фактурите преди експорт:
+      1. Контролна цифра на ЕИК (НАП алгоритъм) + защита Получател != Доставчик + ДДС №
+      2. Математика на сумите (Данъчна основа + ДДС == Общо, ставка 20% / 9% / 0%)
+      3. Валидация на IBAN (MOD-97)
+      4. 10-цифрен номер на фактура и проверка за дубликати (ЕИК + Номер)
+      5. Валидна дата на документа
+    """
+    errors = []
+    warnings = []
+    seen_keys = set()
+    own_clean = re.sub(r"\s+", "", str(own_uic or ""))
+
+    for idx, r in enumerate(rows, start=1):
+        partner = str(r.get("Партньор", "")).strip() or f"Ред #{idx}"
+        eik = re.sub(r"\s+", "", str(r.get("Булстат/ЕИК", "")))
+        vat_num = re.sub(r"\s+", "", str(r.get("ДДС Номер", ""))).upper()
+        iban = re.sub(r"\s+", "", str(r.get("IBAN", ""))).upper()
+        doc_num = str(r.get("Документ", "")).strip()
+        doc_type = str(r.get("Тип", "")).strip()
+        date_str = str(r.get("Дата", "")).strip()
+        label = f"Ред #{idx} ({partner}, №{doc_num})"
+
+        # 1. ЕИК & ДДС №
+        if eik:
+            if not is_valid_bg_eik(eik):
+                errors.append(f"[ЕИК ГРЕШКА] {label}: Невалидна контролна цифра на ЕИК '{eik}'!")
+            if own_clean and eik == own_clean:
+                errors.append(f"[ОБЪРКАН ПОЛУЧАТЕЛ] {label}: ЕИК '{eik}' съвпада с ЕИК на нашата фирма!")
+            if vat_num and vat_num.startswith("BG") and vat_num != f"BG{eik}":
+                errors.append(f"[ДДС № ГРЕШКА] {label}: ДДС номер '{vat_num}' не съответства на ЕИК '{eik}'!")
+        elif doc_type in ("Ф-ра", "ДИ", "КИ"):
+            warnings.append(f"[ЛИПСВА ЕИК] {label}: Няма въведен ЕИК на доставчика.")
+
+        # 2. Суми & ДДС математика
+        try:
+            total = float(str(r.get("Сума*", "0")).replace(",", ".").replace(" ", ""))
+            if total <= 0 and doc_type != "КИ":
+                errors.append(f"[СУМА ГРЕШКА] {label}: Сумата трябва да е > 0 (получено: {total}).")
+        except ValueError:
+            errors.append(f"[СУМА ГРЕШКА] {label}: Невалидна сума '{r.get('Сума*')}'.")
+            total = None
+
+        if total is not None and "_net" in r and "_vat" in r:
+            try:
+                net = float(str(r["_net"]).replace(",", "."))
+                vat = float(str(r["_vat"]).replace(",", "."))
+                if abs((net + vat) - total) > 0.02:
+                    errors.append(f"[ДДС РАЗМИНАВАНЕ] {label}: Основа ({net:.2f}) + ДДС ({vat:.2f}) != Общо ({total:.2f})!")
+                if net > 0 and vat > 0:
+                    rate = vat / net
+                    if not (abs(rate - 0.20) <= 0.015 or abs(rate - 0.09) <= 0.015):
+                        warnings.append(f"[НЕСТАНДАРТНО ДДС] {label}: ДДС ({vat:.2f}) е {rate*100:.1f}% от основата ({net:.2f}) — проверете!")
+            except ValueError:
+                errors.append(f"[ДДС ГРЕШКА] {label}: Невалидна основа/ДДС стойност.")
+
+        # 3. IBAN (MOD-97)
+        if iban and not is_valid_iban(iban):
+            errors.append(f"[IBAN ГРЕШКА] {label}: Невалиден IBAN '{iban}' (грешна MOD-97 контролна сума)!")
+
+        # 4. Номер на фактура & Дубликати
+        if doc_type in ("Ф-ра", "ДИ", "КИ"):
+            if not (doc_num.isdigit() and len(doc_num) == 10):
+                warnings.append(f"[НОМЕР Ф-РА] {label}: Номерът '{doc_num}' не е стандартни 10 цифри — проверете!")
+            key = (eik, doc_num)
+            if eik and doc_num:
+                if key in seen_keys:
+                    errors.append(f"[ДУБЛИКАТ] {label}: Фактура №{doc_num} от ЕИК {eik} присъства повече от веднъж!")
+                seen_keys.add(key)
+
+        # 5. Дата
+        if not _parse_bg_date(date_str):
+            errors.append(f"[ДАТА ГРЕШКА] {label}: Невалидна дата '{date_str}'!")
+
+    ok = len(errors) == 0
+    return {
+        "ok": ok,
+        "checked_count": len(rows),
+        "errors": errors,
+        "warnings": warnings,
+        "summary": f"{'✅ ВСИЧКИ ПРОВЕРКИ МИНАХА' if ok else '❌ ОТКРИТИ ГРЕШКИ'}: {len(rows)} фактури | {len(errors)} грешки | {len(warnings)} предупреждения"
+    }
+
+
 def _parse_bg_date(val):
     """Конвертира 'DD.MM.YYYY' или 'YYYY-MM-DD' в истинска datetime.date за Excel."""
     if not val:
