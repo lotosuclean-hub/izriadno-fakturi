@@ -382,6 +382,7 @@ async def import_companies_excel(
 
 @app.get("/api/companies/{company_id}")
 def get_company(company_id: int):
+    import json
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT * FROM companies WHERE id = ?", (company_id,))
@@ -389,7 +390,119 @@ def get_company(company_id: int):
     conn.close()
     if not comp:
         raise HTTPException(status_code=404, detail="Фирмата не е намерена")
-    return {"company": dict(comp)}
+    d = dict(comp)
+    coa = []
+    if d.get("chart_of_accounts_json"):
+        try:
+            coa = json.loads(d["chart_of_accounts_json"])
+        except Exception:
+            coa = []
+    d["chart_of_accounts"] = coa
+    d["chart_of_accounts_count"] = len(coa)
+    d.pop("chart_of_accounts_json", None)
+    return {"company": d}
+
+@app.post("/api/companies/{company_id}/import-chart-of-accounts")
+async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)):
+    import json, re, csv
+
+    raw_bytes = await file.read()
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    rows_matrix = []
+
+    try:
+        if ext == ".xls":
+            import xlrd
+            wb = xlrd.open_workbook(file_contents=raw_bytes)
+            sheet_name = "Сметкоплан" if "Сметкоплан" in wb.sheet_names() else wb.sheet_names()[0]
+            sh = wb.sheet_by_name(sheet_name)
+            for r in range(sh.nrows):
+                rows_matrix.append([sh.cell_value(r, c) for c in range(sh.ncols)])
+        elif ext == ".xlsx":
+            import openpyxl
+            wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+            sheet_name = "Сметкоплан" if "Сметкоплан" in wb.sheetnames else wb.sheetnames[0]
+            sh = wb[sheet_name]
+            for row in sh.iter_rows(values_only=True):
+                rows_matrix.append([("" if v is None else v) for v in row])
+        elif ext == ".csv":
+            text = raw_bytes.decode("utf-8-sig", errors="replace")
+            delim = ";" if text.count(";") >= text.count(",") else ","
+            for row in csv.reader(io.StringIO(text), delimiter=delim):
+                rows_matrix.append(row)
+        else:
+            raise HTTPException(status_code=400, detail="Поддържат се само .xls, .xlsx или .csv файлове от Microinvest!")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Грешка при четене на сметкоплана: {str(e)}")
+
+    if len(rows_matrix) < 2:
+        raise HTTPException(status_code=400, detail="Файлът със сметкоплана е празен.")
+
+    headers = [str(h or "").strip().lower() for h in rows_matrix[0]]
+
+    def find_col(keywords):
+        for idx, h in enumerate(headers):
+            for kw in keywords:
+                if kw in h:
+                    return idx
+        return None
+
+    col_code = find_col(["номер", "сметка", "код", "code", "account"])
+    col_name = find_col(["описание", "име", "наименование", "name"])
+    col_curr = find_col(["валута", "currency"])
+    col_cat = find_col(["категория", "category"])
+
+    if col_code is None:
+        col_code = 0
+    if col_name is None:
+        col_name = 1 if len(headers) > 1 else 0
+
+    accounts = []
+    seen = set()
+    for row in rows_matrix[1:]:
+        if not row or col_code >= len(row):
+            continue
+        raw_code = str(row[col_code] or "").strip()
+        if re.match(r"^\d+\.0$", raw_code):
+            raw_code = raw_code[:-2]
+        raw_code = raw_code.replace(" ", "")
+        if not raw_code or not re.match(r"^\d", raw_code):
+            continue
+        if raw_code in seen:
+            continue
+        seen.add(raw_code)
+        acc_name = str(row[col_name] or "").strip() if col_name < len(row) else ""
+        curr = str(row[col_curr] or "").strip() if (col_curr is not None and col_curr < len(row)) else ""
+        cat = str(row[col_cat] or "").strip() if (col_cat is not None and col_cat < len(row)) else ""
+        accounts.append({
+            "code": raw_code,
+            "name": acc_name,
+            "currency": curr,
+            "category": cat
+        })
+
+    if not accounts:
+        raise HTTPException(status_code=400, detail="Не бяха открити валидни счетоводни сметки във файла.")
+
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        UPDATE companies
+        SET chart_of_accounts_file = ?, chart_of_accounts_json = ?
+        WHERE id = ?
+    """, (file.filename, json.dumps(accounts, ensure_ascii=False), company_id))
+    conn.commit()
+    conn.close()
+
+    return {
+        "success": True,
+        "count": len(accounts),
+        "filename": file.filename,
+        "accounts": accounts,
+        "message": f"Сметкопланът е качен успешно! Заредени са {len(accounts)} сметки от „{file.filename}“."
+    }
 
 @app.put("/api/companies/{company_id}")
 def update_company(company_id: int, req: CompanyUpdateRequest):
@@ -792,6 +905,7 @@ def admin_download_package_zip(package_id: int):
         SELECT p.*,
                comp.name as company_name, comp.uic as company_uic, comp.vat_number as company_vat,
                comp.mol as company_mol, comp.iban as company_iban, comp.bank_name as company_bank,
+               comp.chart_of_accounts_json,
                loc.name as location_name, loc.code as location_code,
                loc.stock_account, loc.revenue_account,
                COALESCE(u.full_name, 'Kantora') as accountant_name,
@@ -854,6 +968,12 @@ def admin_download_package_zip(package_id: int):
     zip_buf = io.BytesIO()
     with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+        if pkg["chart_of_accounts_json"]:
+            try:
+                coa_parsed = json.loads(pkg["chart_of_accounts_json"])
+                zf.writestr("smetkoplan.json", json.dumps(coa_parsed, ensure_ascii=False, indent=2))
+            except Exception:
+                pass
         for idx, d in enumerate(docs):
             file_bytes = d["file_data"]
             if not file_bytes and d["file_path"] and os.path.exists(d["file_path"]):

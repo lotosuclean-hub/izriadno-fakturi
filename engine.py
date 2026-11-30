@@ -256,19 +256,28 @@ def is_valid_iban(iban: str) -> bool:
     return int(numeric) % 97 == 1
 
 
-def validate_invoices(rows, own_uic: str = None):
+def validate_invoices(rows, own_uic: str = None, chart_of_accounts=None):
     """
-    Изпълнява 5-степенна математическа и логическа проверка на фактурите преди експорт:
+    Изпълнява 6-степенна математическа и логическа проверка на фактурите преди експорт:
       1. Контролна цифра на ЕИК (НАП алгоритъм) + защита Получател != Доставчик + ДДС №
       2. Математика на сумите (Данъчна основа + ДДС == Общо, ставка 20% / 9% / 0%)
       3. Валидация на IBAN (MOD-97)
       4. 10-цифрен номер на фактура и проверка за дубликати (ЕИК + Номер)
       5. Валидна дата на документа
+      6. Проверка срещу качения индивидуален Сметкоплан на фирмата (0 несъществуващи сметки!)
     """
     errors = []
     warnings = []
     seen_keys = set()
     own_clean = re.sub(r"\s+", "", str(own_uic or ""))
+
+    valid_accounts = None
+    if chart_of_accounts:
+        valid_accounts = set()
+        for item in chart_of_accounts:
+            code = item["code"] if isinstance(item, dict) else str(item)
+            if code:
+                valid_accounts.add(str(code).strip())
 
     for idx, r in enumerate(rows, start=1):
         partner = str(r.get("Партньор", "")).strip() or f"Ред #{idx}"
@@ -330,6 +339,14 @@ def validate_invoices(rows, own_uic: str = None):
         # 5. Дата
         if not _parse_bg_date(date_str):
             errors.append(f"[ДАТА ГРЕШКА] {label}: Невалидна дата '{date_str}'!")
+
+        # 6. Проверка срещу качения индивидуален Сметкоплан на фирмата
+        if valid_accounts is not None:
+            acc_expr = str(r.get("Сметки", "")).strip()
+            for part in acc_expr.split("-"):
+                acc_code = part.replace("%", "").strip()
+                if acc_code and acc_code not in valid_accounts:
+                    errors.append(f"[СМЕТКОПЛАН ГРЕШКА] {label}: Сметка '{acc_code}' (от '{acc_expr}') НЕ съществува в качения сметкоплан на фирмата!")
 
     ok = len(errors) == 0
     return {

@@ -112,6 +112,7 @@ def init_db():
             iban TEXT,
             bank_name TEXT,
             chart_of_accounts_file TEXT,
+            chart_of_accounts_json TEXT,
             accountant_user_id INTEGER,
             created_at {dt_type} DEFAULT CURRENT_TIMESTAMP
         )
@@ -232,12 +233,16 @@ def init_db():
         )
     """)
 
-    # Safe migrations for existing SQLite databases
-    if not pg:
+    # Safe migrations for existing databases (PostgreSQL & SQLite)
+    if pg:
+        c.execute("ALTER TABLE companies ADD COLUMN IF NOT EXISTS chart_of_accounts_json TEXT")
+    else:
         c.execute("PRAGMA table_info(companies)")
         comp_cols = [row["name"] for row in c.fetchall()]
         if "accountant_user_id" not in comp_cols:
             c.execute("ALTER TABLE companies ADD COLUMN accountant_user_id INTEGER")
+        if "chart_of_accounts_json" not in comp_cols:
+            c.execute("ALTER TABLE companies ADD COLUMN chart_of_accounts_json TEXT")
 
         c.execute("PRAGMA table_info(documents)")
         doc_cols = [row["name"] for row in c.fetchall()]
