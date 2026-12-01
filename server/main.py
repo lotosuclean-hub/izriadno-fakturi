@@ -440,28 +440,40 @@ async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)
     if len(rows_matrix) < 2:
         raise HTTPException(status_code=400, detail="Файлът със сметкоплана е празен.")
 
-    headers = [str(h or "").strip().lower() for h in rows_matrix[0]]
+    # Auto-detect header row in first 15 rows (handles both Model.xls 'Сметкоплан' on row 0 and Microinvest 'Оборотна ведомост' on row 5!)
+    header_row_idx = 0
+    col_code = None
+    col_name = None
+    col_curr = None
+    col_cat = None
 
-    def find_col(keywords):
-        for idx, h in enumerate(headers):
+    def find_col(row_headers, keywords):
+        for idx, h in enumerate(row_headers):
             for kw in keywords:
                 if kw in h:
                     return idx
         return None
 
-    col_code = find_col(["номер", "сметка", "код", "code", "account"])
-    col_name = find_col(["описание", "име", "наименование", "name"])
-    col_curr = find_col(["валута", "currency"])
-    col_cat = find_col(["категория", "category"])
+    for r_i, raw_row in enumerate(rows_matrix[:15]):
+        row_headers = [str(h or "").strip().lower() for h in raw_row]
+        c_code = find_col(row_headers, ["номер", "сметка", "код", "code", "account"])
+        c_name = find_col(row_headers, ["описание", "име", "наименование", "name"])
+        if c_code is not None and c_name is not None:
+            header_row_idx = r_i
+            col_code = c_code
+            col_name = c_name
+            col_curr = find_col(row_headers, ["валута", "currency"])
+            col_cat = find_col(row_headers, ["категория", "category"])
+            break
 
     if col_code is None:
         col_code = 0
     if col_name is None:
-        col_name = 1 if len(headers) > 1 else 0
+        col_name = 1 if len(rows_matrix[0]) > 1 else 0
 
     accounts = []
     seen = set()
-    for row in rows_matrix[1:]:
+    for row in rows_matrix[header_row_idx + 1:]:
         if not row or col_code >= len(row):
             continue
         raw_code = str(row[col_code] or "").strip()
