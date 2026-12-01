@@ -373,6 +373,52 @@ def _parse_bg_date(val):
     return None
 
 
+def expand_cash_payment_rows(rows, cash_account: str = "509/1", supplier_account: str = "401"):
+    """
+    За всяка фактура за покупка с плащане 'в брой' (маркирана с '_payment': 'cash'
+    или 'в брой' в Забележка) автоматично добавя 2-ри ред за РКО:
+      Дт 401 / Кт 509/1 (за ЛОТОС Ю ЕООД — и за двата обекта).
+    За фактури 'по банка' НЕ добавя 2-ри ред — те се закриват при банковото извлечение (503/2 ДСК или 503/1 ЦКБ).
+    """
+    expanded = []
+    for r in rows:
+        expanded.append(r)
+        doc_type = str(r.get("Тип", "")).strip()
+        note_low = str(r.get("Забележка", "")).lower()
+        is_cash = (r.get("_payment") == "cash") or ("в брой" in note_low)
+        if doc_type == "Ф-ра" and is_cash:
+            # Compute exact cash total matching the invoice row so 401 zeros out cleanly
+            if "_net" in r and "_vat" in r:
+                cash_sum = round(float(str(r["_net"]).replace(",", ".")) + float(str(r["_vat"]).replace(",", ".")), 2)
+            else:
+                raw_s = str(r.get("Сума*", "0"))
+                if ";" in raw_s:
+                    parts = [re.sub(r"\(.*?\)", "", p).strip() for p in raw_s.split(";")]
+                    cash_sum = round(sum(float(p.replace(",", ".")) for p in parts if p), 2)
+                else:
+                    cash_sum = round(float(re.sub(r"\(.*?\)", "", raw_s).strip().replace(",", ".")), 2)
+
+            doc_num = str(r.get("Документ", "")).strip()
+            expanded.append({
+                "Сума*": f"{cash_sum:.2f}",
+                "Сметки": f"{supplier_account}-{cash_account}",
+                "Дата": r.get("Дата", ""),
+                "Партньор": r.get("Партньор", ""),
+                "Булстат/ЕИК": r.get("Булстат/ЕИК", ""),
+                "ДДС Номер": r.get("ДДС Номер", ""),
+                "IBAN": "",
+                "Документ": doc_num,
+                "Тип": "РКО",
+                "Дата на документа": r.get("Дата на документа", r.get("Дата", "")),
+                "Основание": f"Плащане в брой по ф-ра {doc_num}",
+                "Забележка": r.get("Забележка", ""),
+                "Вид сделка": "1 - Вътрешен оборот",
+                "VIES": 1,
+                "Месец за експорт": ""
+            })
+    return expanded
+
+
 def save_as_model_xls(rows, output_path):
     """
     Записва редовете в истински Excel файл (.xls) 1:1 по официалния шаблон Model.xls
