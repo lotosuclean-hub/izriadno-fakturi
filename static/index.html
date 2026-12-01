@@ -1556,6 +1556,14 @@
               <label class="block text-slate-400 mb-0.5">С/ка Приходи (Кт в Делта Pro):</label>
               <input type="text" id="loc-rev-${loc.id}" value="${loc.revenue_account}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-cyan-400 font-mono font-bold outline-none" />
             </div>
+            <div>
+              <label class="block text-slate-400 mb-0.5">🏦 С/ка Банка (напр. 503/2 ДСК):</label>
+              <input type="text" id="loc-bank-${loc.id}" value="${loc.bank_account || '503'}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-purple-400 font-mono font-bold outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-0.5">📑 С/ка ДДС покупки (напр. 453/1/2):</label>
+              <input type="text" id="loc-vat-${loc.id}" value="${loc.vat_purchase_account || '453/1'}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-amber-400 font-mono font-bold outline-none" />
+            </div>
           </div>
 
           <!-- Individual PIN Generator for this specific object -->
@@ -1647,6 +1655,8 @@
           const locName = document.getElementById(`loc-name-${loc.id}`)?.value || loc.name;
           const locStock = document.getElementById(`loc-stock-${loc.id}`)?.value || loc.stock_account;
           const locRev = document.getElementById(`loc-rev-${loc.id}`)?.value || loc.revenue_account;
+          const locBank = document.getElementById(`loc-bank-${loc.id}`)?.value || loc.bank_account || '503';
+          const locVat = document.getElementById(`loc-vat-${loc.id}`)?.value || loc.vat_purchase_account || '453/1';
           const locPin = document.getElementById(`loc-pin-${loc.id}`)?.value || loc.pin_code;
 
           await fetch(`/api/locations/${loc.id}`, {
@@ -1656,6 +1666,8 @@
               name: locName,
               stock_account: locStock,
               revenue_account: locRev,
+              bank_account: locBank,
+              vat_purchase_account: locVat,
               pin_code: locPin
             })
           });

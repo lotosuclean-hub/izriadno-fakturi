@@ -60,6 +60,8 @@ class LocationUpdateRequest(BaseModel):
     name: str
     stock_account: str
     revenue_account: str
+    bank_account: Optional[str] = "503"
+    vat_purchase_account: Optional[str] = "453/1"
     pin_code: str
 
 # ----------------- Auth Endpoints -----------------
@@ -544,9 +546,9 @@ def update_location(location_id: int, req: LocationUpdateRequest):
     c = conn.cursor()
     c.execute("""
         UPDATE locations 
-        SET name = ?, stock_account = ?, revenue_account = ?, pin_code = ?
+        SET name = ?, stock_account = ?, revenue_account = ?, bank_account = ?, vat_purchase_account = ?, pin_code = ?
         WHERE id = ?
-    """, (req.name, req.stock_account, req.revenue_account, req.pin_code, location_id))
+    """, (req.name, req.stock_account, req.revenue_account, req.bank_account or "503", req.vat_purchase_account or "453/1", req.pin_code, location_id))
     conn.commit()
     conn.close()
     return {"success": True, "message": "Обектът беше успешно обновен!"}
@@ -557,9 +559,9 @@ def add_location(company_id: int, req: LocationUpdateRequest):
     c = conn.cursor()
     code = f"O{len(get_locations(company_id)['locations']) + 1}"
     c.execute("""
-        INSERT INTO locations (company_id, name, code, stock_account, revenue_account, pin_code)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (company_id, req.name, code, req.stock_account, req.revenue_account, req.pin_code))
+        INSERT INTO locations (company_id, name, code, stock_account, revenue_account, bank_account, vat_purchase_account, pin_code)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (company_id, req.name, code, req.stock_account, req.revenue_account, req.bank_account or "503", req.vat_purchase_account or "453/1", req.pin_code))
     conn.commit()
     new_id = c.lastrowid
     conn.close()
@@ -879,6 +881,7 @@ def admin_list_packages(status: Optional[str] = None):
                comp.name as company_name, comp.uic as company_uic, comp.vat_number as company_vat,
                loc.name as location_name, loc.code as location_code,
                loc.stock_account, loc.revenue_account,
+               loc.bank_account, loc.vat_purchase_account,
                COALESCE(u.full_name, 'Счетоводна кантора') as accountant_name,
                COALESCE(u.username, 'kantora') as accountant_username
         FROM packages p
@@ -920,6 +923,7 @@ def admin_download_package_zip(package_id: int):
                comp.chart_of_accounts_json,
                loc.name as location_name, loc.code as location_code,
                loc.stock_account, loc.revenue_account,
+               loc.bank_account, loc.vat_purchase_account,
                COALESCE(u.full_name, 'Kantora') as accountant_name,
                COALESCE(u.username, 'kantora') as accountant_username
         FROM packages p
@@ -961,6 +965,8 @@ def admin_download_package_zip(package_id: int):
         "location_name": pkg["location_name"],
         "stock_account": pkg["stock_account"],
         "revenue_account": pkg["revenue_account"],
+        "bank_account": pkg.get("bank_account") or "503",
+        "vat_purchase_account": pkg.get("vat_purchase_account") or "453/1",
         "year": pkg["year"],
         "month": pkg["month"],
         "doc_count": len(docs),

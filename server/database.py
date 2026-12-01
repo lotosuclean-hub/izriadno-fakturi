@@ -127,6 +127,8 @@ def init_db():
             code TEXT NOT NULL,
             stock_account TEXT DEFAULT '3041',
             revenue_account TEXT DEFAULT '7021',
+            bank_account TEXT DEFAULT '503',
+            vat_purchase_account TEXT DEFAULT '453/1',
             pin_code TEXT NOT NULL,
             created_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (company_id) REFERENCES companies(id)
@@ -236,6 +238,8 @@ def init_db():
     # Safe migrations for existing databases (PostgreSQL & SQLite)
     if pg:
         c.execute("ALTER TABLE companies ADD COLUMN IF NOT EXISTS chart_of_accounts_json TEXT")
+        c.execute("ALTER TABLE locations ADD COLUMN IF NOT EXISTS bank_account TEXT DEFAULT '503'")
+        c.execute("ALTER TABLE locations ADD COLUMN IF NOT EXISTS vat_purchase_account TEXT DEFAULT '453/1'")
     else:
         c.execute("PRAGMA table_info(companies)")
         comp_cols = [row["name"] for row in c.fetchall()]
@@ -243,6 +247,13 @@ def init_db():
             c.execute("ALTER TABLE companies ADD COLUMN accountant_user_id INTEGER")
         if "chart_of_accounts_json" not in comp_cols:
             c.execute("ALTER TABLE companies ADD COLUMN chart_of_accounts_json TEXT")
+
+        c.execute("PRAGMA table_info(locations)")
+        loc_cols = [row["name"] for row in c.fetchall()]
+        if "bank_account" not in loc_cols:
+            c.execute("ALTER TABLE locations ADD COLUMN bank_account TEXT DEFAULT '503'")
+        if "vat_purchase_account" not in loc_cols:
+            c.execute("ALTER TABLE locations ADD COLUMN vat_purchase_account TEXT DEFAULT '453/1'")
 
         c.execute("PRAGMA table_info(documents)")
         doc_cols = [row["name"] for row in c.fetchall()]
