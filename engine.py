@@ -373,11 +373,13 @@ def _parse_bg_date(val):
     return None
 
 
-def expand_cash_payment_rows(rows, cash_account: str = "509/1", supplier_account: str = "401"):
+def expand_cash_payment_rows(rows, cash_account: str = "509/1", supplier_account: str = "401", cash_is_currency: bool = True):
     """
     За всяка фактура за покупка с плащане 'в брой' (маркирана с '_payment': 'cash'
     или 'в брой' в Забележка) автоматично добавя 2-ри ред за РКО:
       Дт 401 / Кт 509/1 (за ЛОТОС Ю ЕООД — и за двата обекта).
+    Ако касовата сметка (509/1) е валутна (тип валутна), записва сумата във формат
+    '194.41 (194.41|1|1)' по официалния Model.xls (ред 25).
     За фактури 'по банка' НЕ добавя 2-ри ред — те се закриват при банковото извлечение (503/2 ДСК или 503/1 ЦКБ).
     """
     expanded = []
@@ -399,8 +401,9 @@ def expand_cash_payment_rows(rows, cash_account: str = "509/1", supplier_account
                     cash_sum = round(float(re.sub(r"\(.*?\)", "", raw_s).strip().replace(",", ".")), 2)
 
             doc_num = str(r.get("Документ", "")).strip()
+            sum_str = f"{cash_sum:.2f} ({cash_sum:.2f}|1|1)" if cash_is_currency else f"{cash_sum:.2f}"
             expanded.append({
-                "Сума*": f"{cash_sum:.2f}",
+                "Сума*": sum_str,
                 "Сметки": f"{supplier_account}-{cash_account}",
                 "Дата": r.get("Дата", ""),
                 "Партньор": r.get("Партньор", ""),
