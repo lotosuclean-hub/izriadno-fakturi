@@ -388,9 +388,9 @@
         </div>
       </div>
 
-      <!-- Accountant Section Switcher: Workspace vs Digital Archive -->
+      <!-- Accountant Section Switcher: Workspace vs Digital Archive vs Supplier Counter -->
       <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 p-2 rounded-2xl border border-slate-800">
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <button id="acc-tab-btn-workspace" onclick="switchAccountantTab('workspace')" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all">
             <span>📥</span> Работен панел
           </button>
@@ -398,8 +398,12 @@
             <span>🗄️</span> Дигитален Архив
             <span id="acc-archive-badge" class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">0</span>
           </button>
+          <button id="acc-tab-btn-counter" onclick="switchAccountantTab('counter')" class="px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all">
+            <span>📊</span> Брояч / Сверка
+            <span id="acc-counter-badge" class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[10px]">0</span>
+          </button>
         </div>
-        <span class="text-[11px] text-slate-400 px-2 hidden sm:inline">Обработените фактури се преименуват автоматично и се местят в подпапки в Архива</span>
+        <span class="text-[11px] text-slate-400 px-2 hidden lg:inline">Бърза сверка с хартиените фактури по доставчик и номер</span>
       </div>
 
       <!-- TAB 1: WORKSPACE (Incoming Folder + Ready Exports + History) -->
@@ -633,6 +637,89 @@
           <div id="acc-archive-tree" class="space-y-3">
             <div class="p-8 text-center text-xs text-slate-500 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
               Все още няма архивирани фактури за тази фирма. След обработка на пратка, снимките автоматично ще се преименуват и подредят тук.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: SUPPLIER INVOICE COUNTER & PAPER RECONCILIATION -->
+      <div id="acc-tab-counter" class="hidden space-y-4">
+        <div class="bg-slate-900/90 border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center text-2xl shadow-inner">
+                📊
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-white">Брояч на обработените фактури по доставчик</h3>
+                <p class="text-xs text-slate-400">Сверете броя на хартиените фактури със системата и открийте за секунди ако някоя не е заснета.</p>
+              </div>
+            </div>
+            <button onclick="copyCounterSummaryText()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+              <span>📋</span> Копирай списък за сверка
+            </button>
+          </div>
+
+          <!-- KPI Summary + Live Paper Count Check -->
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5">
+              <p class="text-[11px] text-slate-400">Обработени фактури</p>
+              <p id="counter-stat-total" class="text-2xl font-bold text-white font-mono mt-0.5">0 бр.</p>
+              <p id="counter-stat-pages" class="text-[10px] text-slate-500 mt-0.5">Многостраничните се броят като 1</p>
+            </div>
+            <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5">
+              <p class="text-[11px] text-slate-400">Доставчици</p>
+              <p id="counter-stat-suppliers" class="text-2xl font-bold text-indigo-300 font-mono mt-0.5">0</p>
+              <p class="text-[10px] text-slate-500 mt-0.5">Уникални фирми доставчици</p>
+            </div>
+            <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5">
+              <p class="text-[11px] text-slate-400">Обща сума</p>
+              <p id="counter-stat-amount" class="text-2xl font-bold text-emerald-400 font-mono mt-0.5">0.00 €</p>
+              <p class="text-[10px] text-slate-500 mt-0.5">За избрания период и обект</p>
+            </div>
+            <div class="bg-slate-950/90 border border-amber-500/35 rounded-xl p-3.5 flex flex-col justify-between">
+              <label for="counter-paper-input" class="text-[11px] text-amber-300 font-semibold">🧾 Хартиени фактури (брой):</label>
+              <div class="flex items-center gap-2 mt-1">
+                <input
+                  type="number"
+                  min="0"
+                  id="counter-paper-input"
+                  oninput="updatePaperDiffBanner()"
+                  placeholder="напр. 78"
+                  class="w-24 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-sm font-mono font-bold text-white outline-none"
+                />
+                <span id="counter-paper-diff" class="text-xs font-semibold text-slate-400">Въведете брой за сверка</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Filter Bar -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="relative flex-1 min-w-[200px]">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
+              <input
+                type="text"
+                id="counter-search-input"
+                oninput="debouncedLoadCounter()"
+                placeholder="Търси доставчик или номер на фактура..."
+                class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl pl-9 pr-3 py-2 text-xs text-white outline-none"
+              />
+            </div>
+            <select id="counter-period-filter" onchange="loadCompanyCounter()" class="bg-slate-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 outline-none font-mono">
+              <option value="">Всички месеци</option>
+            </select>
+            <select id="counter-location-filter" onchange="loadCompanyCounter()" class="bg-slate-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 outline-none">
+              <option value="">Всички обекти</option>
+            </select>
+            <button onclick="loadCompanyCounter()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors">
+              ↻ Обнови
+            </button>
+          </div>
+
+          <!-- Suppliers List -->
+          <div id="acc-counter-list" class="space-y-2.5">
+            <div class="p-8 text-center text-xs text-slate-500 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
+              Все още няма обработени фактури за сверка. След обработка на пратка, тук ще се появят всички доставчици с точния брой и номера на фактурите.
             </div>
           </div>
         </div>
@@ -1423,6 +1510,9 @@
       await loadAccountantLateAlerts();
       if (accountantActiveTab === 'archive') {
         await loadCompanyArchive();
+      } else if (accountantActiveTab === 'counter') {
+        populateCounterLocationFilter();
+        await loadCompanyCounter();
       } else {
         refreshArchiveBadgeCount();
       }
@@ -2041,22 +2131,33 @@
       accountantActiveTab = tab;
       const ws = document.getElementById('acc-tab-workspace');
       const ar = document.getElementById('acc-tab-archive');
+      const cn = document.getElementById('acc-tab-counter');
       const btnWs = document.getElementById('acc-tab-btn-workspace');
       const btnAr = document.getElementById('acc-tab-btn-archive');
+      const btnCn = document.getElementById('acc-tab-btn-counter');
       if (!ws || !ar || !btnWs || !btnAr) return;
 
+      const inactiveCls = 'px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all';
+      ws.classList.add('hidden');
+      ar.classList.add('hidden');
+      if (cn) cn.classList.add('hidden');
+      btnWs.className = inactiveCls;
+      btnAr.className = inactiveCls;
+      if (btnCn) btnCn.className = inactiveCls;
+
       if (tab === 'archive') {
-        ws.classList.add('hidden');
         ar.classList.remove('hidden');
-        btnWs.className = 'px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all';
         btnAr.className = 'px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all';
         populateArchiveLocationFilter();
         loadCompanyArchive();
+      } else if (tab === 'counter' && cn && btnCn) {
+        cn.classList.remove('hidden');
+        btnCn.className = 'px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all';
+        populateCounterLocationFilter();
+        loadCompanyCounter();
       } else {
-        ar.classList.add('hidden');
         ws.classList.remove('hidden');
         btnWs.className = 'px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all';
-        btnAr.className = 'px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all';
       }
     }
 
@@ -2097,12 +2198,238 @@
     async function refreshArchiveBadgeCount() {
       if (!STATE.companyId) return;
       try {
-        const res = await fetch(`/api/companies/${STATE.companyId}/archive`);
+        const [arcRes, cntRes] = await Promise.all([
+          fetch(`/api/companies/${STATE.companyId}/archive`),
+          fetch(`/api/companies/${STATE.companyId}/counter`)
+        ]);
+        if (arcRes.ok) {
+          const data = await arcRes.json();
+          const badge = document.getElementById('acc-archive-badge');
+          if (badge) badge.innerText = data.total ?? 0;
+        }
+        if (cntRes.ok) {
+          const cdata = await cntRes.json();
+          const cbadge = document.getElementById('acc-counter-badge');
+          if (cbadge) cbadge.innerText = cdata.total_invoices ?? 0;
+        }
+      } catch (e) {}
+    }
+
+    // =========================================================
+    // SUPPLIER INVOICE COUNTER & PAPER RECONCILIATION
+    // =========================================================
+    let counterLastData = null;
+    let counterSearchTimer = null;
+
+    function populateCounterLocationFilter() {
+      const sel = document.getElementById('counter-location-filter');
+      if (!sel) return;
+      const prev = sel.value;
+      const opts = ['<option value="">Всички обекти</option>'].concat(
+        (currentLocations || []).map(l => `<option value="${l.id}">${l.name}</option>`)
+      );
+      sel.innerHTML = opts.join('');
+      if (prev && (currentLocations || []).some(l => String(l.id) === String(prev))) {
+        sel.value = prev;
+      }
+    }
+
+    function debouncedLoadCounter() {
+      clearTimeout(counterSearchTimer);
+      counterSearchTimer = setTimeout(() => loadCompanyCounter(), 250);
+    }
+
+    async function loadCompanyCounter() {
+      if (!STATE.companyId) return;
+      const q = (document.getElementById('counter-search-input')?.value || '').trim();
+      const locId = document.getElementById('counter-location-filter')?.value || '';
+      const periodVal = document.getElementById('counter-period-filter')?.value || '';
+
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (locId) params.set('location_id', locId);
+      if (periodVal && periodVal.includes('-')) {
+        const [yStr, mStr] = periodVal.split('-');
+        params.set('year', parseInt(yStr, 10));
+        params.set('month', parseInt(mStr, 10));
+      }
+      const qs = params.toString() ? `?${params.toString()}` : '';
+
+      try {
+        const res = await fetch(`/api/companies/${STATE.companyId}/counter${qs}`);
         if (!res.ok) return;
         const data = await res.json();
-        const badge = document.getElementById('acc-archive-badge');
-        if (badge) badge.innerText = data.total ?? 0;
-      } catch (e) {}
+        counterLastData = data;
+
+        // Populate period dropdown dynamically
+        const perSel = document.getElementById('counter-period-filter');
+        if (perSel && Array.isArray(data.available_periods)) {
+          const curVal = perSel.value;
+          const opts = ['<option value="">Всички месеци</option>'].concat(
+            data.available_periods.map(p => {
+              const [y, m] = p.split('-');
+              return `<option value="${p}">${formatMonthBg(y, m)}</option>`;
+            })
+          );
+          perSel.innerHTML = opts.join('');
+          if (curVal && data.available_periods.includes(curVal)) {
+            perSel.value = curVal;
+          }
+        }
+
+        if (!q && !locId && !periodVal) {
+          const cbadge = document.getElementById('acc-counter-badge');
+          if (cbadge) cbadge.innerText = data.total_invoices ?? 0;
+        }
+        renderCompanyCounter(data);
+      } catch (e) {
+        console.warn('Counter load error:', e);
+      }
+    }
+
+    function updatePaperDiffBanner() {
+      const inp = document.getElementById('counter-paper-input');
+      const diffEl = document.getElementById('counter-paper-diff');
+      if (!inp || !diffEl) return;
+      const sysTotal = counterLastData ? (counterLastData.total_invoices || 0) : 0;
+      const raw = inp.value.trim();
+      if (raw === '') {
+        diffEl.className = 'text-xs font-semibold text-slate-400';
+        diffEl.innerText = 'Въведете брой за сверка';
+        return;
+      }
+      const paper = parseInt(raw, 10);
+      if (isNaN(paper) || paper < 0) return;
+
+      const diff = paper - sysTotal;
+      if (diff === 0) {
+        diffEl.className = 'text-xs font-bold text-emerald-400';
+        diffEl.innerText = `✅ Съвпадат 100%! (${sysTotal} = ${paper})`;
+      } else if (diff > 0) {
+        diffEl.className = 'text-xs font-bold text-rose-400';
+        diffEl.innerText = `⚠️ Липсват ${diff} бр. (${sysTotal} от ${paper})`;
+      } else {
+        diffEl.className = 'text-xs font-bold text-amber-300';
+        diffEl.innerText = `ℹ️ +${Math.abs(diff)} бр. в повече (${sysTotal} срещу ${paper})`;
+      }
+    }
+
+    function updateSupplierPaperDiff(idx, sysCount) {
+      const inp = document.getElementById(`sup-paper-${idx}`);
+      const badge = document.getElementById(`sup-diff-${idx}`);
+      const card = document.getElementById(`sup-card-${idx}`);
+      if (!inp || !badge || !card) return;
+      const raw = inp.value.trim();
+      if (raw === '') {
+        badge.innerText = '';
+        card.classList.remove('border-emerald-500/50', 'border-rose-500/60', 'border-amber-500/50');
+        card.classList.add('border-slate-800');
+        return;
+      }
+      const paper = parseInt(raw, 10);
+      if (isNaN(paper) || paper < 0) return;
+      const diff = paper - sysCount;
+      card.classList.remove('border-slate-800', 'border-emerald-500/50', 'border-rose-500/60', 'border-amber-500/50');
+      if (diff === 0) {
+        badge.className = 'text-[11px] font-bold text-emerald-400';
+        badge.innerText = '✅ ОК';
+        card.classList.add('border-emerald-500/50');
+      } else if (diff > 0) {
+        badge.className = 'text-[11px] font-bold text-rose-400';
+        badge.innerText = `⚠️ -${diff} липсва`;
+        card.classList.add('border-rose-500/60');
+      } else {
+        badge.className = 'text-[11px] font-bold text-amber-300';
+        badge.innerText = `+${Math.abs(diff)} повече`;
+        card.classList.add('border-amber-500/50');
+      }
+    }
+
+    function renderCompanyCounter(data) {
+      const totalEl = document.getElementById('counter-stat-total');
+      const pagesEl = document.getElementById('counter-stat-pages');
+      const supEl = document.getElementById('counter-stat-suppliers');
+      const amtEl = document.getElementById('counter-stat-amount');
+      const listEl = document.getElementById('acc-counter-list');
+      if (!listEl) return;
+
+      if (totalEl) totalEl.innerText = `${data.total_invoices || 0} бр.`;
+      if (pagesEl) {
+        const extra = (data.total_pages || 0) - (data.total_invoices || 0);
+        pagesEl.innerText = extra > 0
+          ? `Общо ${data.total_pages} снимки (${extra} многостранични)`
+          : 'Многостраничните се броят като 1';
+      }
+      if (supEl) supEl.innerText = `${data.total_suppliers || 0}`;
+      if (amtEl) amtEl.innerText = `${Number(data.total_amount || 0).toFixed(2)} €`;
+      updatePaperDiffBanner();
+
+      const suppliers = data.suppliers || [];
+      if (suppliers.length === 0) {
+        listEl.innerHTML = `
+          <div class="p-8 text-center text-xs text-slate-500 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
+            Няма намерени обработени фактури за избрания период.
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = suppliers.map((s, idx) => {
+        const chips = (s.invoices || []).map(inv => {
+          const safeTitle = escapeHtmlAttr(inv.archived_name || `${s.partner} №${inv.invoice_num}`);
+          const pageTag = inv.pages > 1 ? `<span class="text-[9px] text-amber-300 ml-1">(${inv.pages} стр.)</span>` : '';
+          const amtPart = inv.amount != null ? ` • <span class="text-emerald-400 font-semibold">${Number(inv.amount).toFixed(2)} €</span>` : '';
+          const datePart = inv.date ? ` <span class="text-slate-400">${inv.date}</span>` : '';
+          return `
+            <button type="button" onclick="openDocPreview(${inv.doc_id}, '${safeTitle}', ${inv.file_size || 0}, '${escapeHtmlAttr(inv.date || '')}', '${escapeHtmlAttr(inv.mime_type || '')}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-indigo-600/30 border border-slate-700 hover:border-indigo-400 text-[11px] text-slate-200 font-mono transition-colors flex items-center gap-1" title="Кликни за преглед на снимката (${escapeHtmlAttr(inv.location_name)})">
+              <span class="text-indigo-300 font-bold">№${inv.invoice_num}</span>${datePart}${amtPart}${pageTag}
+            </button>
+          `;
+        }).join('');
+
+        return `
+          <div id="sup-card-${idx}" class="bg-slate-950/75 border border-slate-800 rounded-2xl p-4 space-y-3 transition-colors">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                <span class="text-lg">🏢</span>
+                <h4 class="text-sm font-bold text-white truncate">${s.partner}</h4>
+                <span class="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold">${s.count} бр.</span>
+                <span class="text-xs font-mono font-semibold text-emerald-400">${Number(s.total_amount || 0).toFixed(2)} €</span>
+              </div>
+              <div class="flex items-center gap-2 text-xs">
+                <span class="text-[11px] text-slate-400">Хартиени:</span>
+                <input type="number" min="0" id="sup-paper-${idx}" oninput="updateSupplierPaperDiff(${idx}, ${s.count})" placeholder="${s.count}" class="w-16 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-2 py-1 text-xs font-mono text-white text-center outline-none" />
+                <span id="sup-diff-${idx}" class="min-w-[72px] text-right"></span>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/80">
+              ${chips}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function copyCounterSummaryText() {
+      if (!counterLastData || !(counterLastData.suppliers || []).length) {
+        alert('Няма обработени фактури за копиране.');
+        return;
+      }
+      const compName = currentCompany ? currentCompany.name : 'Фирма';
+      const lines = [
+        `📊 БРОЯЧ НА ОБРАБОТЕНИ ФАКТУРИ — ${compName}`,
+        `Общо: ${counterLastData.total_invoices} бр. фактури от ${counterLastData.total_suppliers} доставчици | Сума: ${Number(counterLastData.total_amount || 0).toFixed(2)} €`,
+        '----------------------------------------'
+      ];
+      for (const s of counterLastData.suppliers) {
+        const nums = (s.invoices || []).map(i => `№${i.invoice_num}${i.date ? ' (' + i.date + ')' : ''}`).join(', ');
+        lines.push(`• ${s.partner} — ${s.count} бр. (${Number(s.total_amount || 0).toFixed(2)} €): ${nums}`);
+      }
+      navigator.clipboard.writeText(lines.join('\n')).then(() => {
+        alert('✅ Списъкът по доставчици и номера е копиран!');
+      }).catch(() => {
+        alert('Неуспешно копиране в клипборда.');
+      });
     }
 
     async function loadCompanyArchive() {

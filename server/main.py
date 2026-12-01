@@ -1437,6 +1437,131 @@ def admin_archive_document(doc_id: int, req: ArchiveDocumentRequest, user: dict 
     conn.close()
     return {"success": True, "doc_id": doc_id, "archived_name": archived_name}
 
+@app.get("/api/companies/{company_id}/counter")
+def get_company_invoice_counter(
+    company_id: int,
+    location_id: Optional[int] = None,
+    year: Optional[int] = None,
+    month: Optional[int] = None,
+    q: Optional[str] = None,
+    user: dict = Depends(require_user),
+):
+    """
+    Брояч и сверка на обработените фактури по доставчик (с номерата, датите и сумите).
+    Многостраничните фактури със същия доставчик и номер се броят като 1 хартиена фактура.
+    """
+    conn = get_connection()
+    verify_company_access(user, company_id, conn)
+    c = conn.cursor()
+
+    # Available periods for this company's archived invoices
+    c.execute("""
+        SELECT DISTINCT b.year, b.month
+        FROM documents d
+        JOIN batches b ON d.batch_id = b.id
+        WHERE d.company_id = ? AND COALESCE(d.is_archived, 0) = 1
+        ORDER BY b.year DESC, b.month DESC
+    """, (company_id,))
+    available_periods = [f"{r['year']}-{int(r['month']):02d}" for r in c.fetchall()]
+
+    query = """
+        SELECT d.id, d.location_id, d.original_name, d.archived_name, d.file_size, d.mime_type,
+               d.detected_partner, d.detected_invoice_num, d.detected_date, d.detected_amount,
+               d.archived_at, b.year, b.month,
+               loc.name as location_name, loc.code as location_code
+        FROM documents d
+        JOIN batches b ON d.batch_id = b.id
+        JOIN locations loc ON d.location_id = loc.id
+        WHERE d.company_id = ? AND COALESCE(d.is_archived, 0) = 1
+    """
+    params = [company_id]
+    if location_id:
+        query += " AND d.location_id = ?"
+        params.append(location_id)
+    if year:
+        query += " AND b.year = ?"
+        params.append(year)
+    if month:
+        query += " AND b.month = ?"
+        params.append(month)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        query += """ AND (
+            COALESCE(d.detected_partner, '') LIKE ?
+            OR COALESCE(d.detected_invoice_num, '') LIKE ?
+            OR COALESCE(d.detected_date, '') LIKE ?
+            OR COALESCE(d.archived_name, '') LIKE ?
+        )"""
+        params.extend([like, like, like, like])
+
+    query += " ORDER BY COALESCE(d.detected_date, d.archived_at) ASC, d.id ASC"
+    c.execute(query, params)
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+
+    # Deduplicate multi-page invoices by (location_id, partner, invoice_num)
+    unique_invoices = {}
+    for r in rows:
+        partner = (r.get("detected_partner") or "Неразпознат доставчик").strip()
+        inv_num = (r.get("detected_invoice_num") or "").strip()
+        if inv_num:
+            key = (r["location_id"], partner.upper(), inv_num.upper())
+        else:
+            key = ("single", r["id"])
+
+        if key not in unique_invoices:
+            unique_invoices[key] = {
+                "doc_id": r["id"],
+                "partner": partner,
+                "invoice_num": inv_num or f"#{r['id']}",
+                "date": r.get("detected_date") or "",
+                "amount": float(r["detected_amount"]) if r.get("detected_amount") is not None else None,
+                "pages": 1,
+                "location_id": r["location_id"],
+                "location_name": r.get("location_name") or "",
+                "year": r.get("year"),
+                "month": r.get("month"),
+                "archived_name": r.get("archived_name") or r.get("original_name") or "",
+                "file_size": r.get("file_size") or 0,
+                "mime_type": r.get("mime_type") or "image/jpeg",
+            }
+        else:
+            unique_invoices[key]["pages"] += 1
+            if unique_invoices[key]["amount"] is None and r.get("detected_amount") is not None:
+                unique_invoices[key]["amount"] = float(r["detected_amount"])
+
+    by_supplier = {}
+    total_amount = 0.0
+    for inv in unique_invoices.values():
+        p = inv["partner"]
+        if p not in by_supplier:
+            by_supplier[p] = {
+                "partner": p,
+                "count": 0,
+                "total_amount": 0.0,
+                "invoices": [],
+            }
+        by_supplier[p]["count"] += 1
+        if inv["amount"] is not None:
+            by_supplier[p]["total_amount"] = round(by_supplier[p]["total_amount"] + inv["amount"], 2)
+            total_amount = round(total_amount + inv["amount"], 2)
+        by_supplier[p]["invoices"].append(inv)
+
+    suppliers_list = sorted(
+        by_supplier.values(),
+        key=lambda s: (-s["count"], s["partner"].lower())
+    )
+
+    return {
+        "company_id": company_id,
+        "total_invoices": len(unique_invoices),
+        "total_pages": len(rows),
+        "total_suppliers": len(suppliers_list),
+        "total_amount": round(total_amount, 2),
+        "available_periods": available_periods,
+        "suppliers": suppliers_list,
+    }
+
 @app.get("/api/accountant/alerts")
 def get_accountant_late_alerts(accountant_id: Optional[int] = None, user: dict = Depends(require_user)):
     """Връща всички несвалени ЗАКЪСНЕЛИ (допълнителни) файлове от ВСИЧКИ фирми и обекти на счетоводителя."""
