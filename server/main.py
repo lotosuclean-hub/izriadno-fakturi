@@ -4,13 +4,22 @@ import shutil
 import uuid
 from datetime import datetime
 from typing import Optional, List
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, status
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Request, status
 from fastapi.responses import FileResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from .database import get_connection, hash_password, init_db
+from .security import (
+    set_session_cookie,
+    clear_session_cookie,
+    get_current_user_optional,
+    require_user,
+    require_admin,
+    verify_company_access,
+    verify_location_access,
+)
 
 # Initialize database on start
 init_db()
@@ -66,7 +75,7 @@ class LocationUpdateRequest(BaseModel):
 
 # ----------------- Auth Endpoints -----------------
 @app.post("/api/auth/login")
-def login(req: LoginRequest):
+def login(req: LoginRequest, request: Request, response: Response):
     conn = get_connection()
     c = conn.cursor()
     pwd_hash = hash_password(req.password)
@@ -83,22 +92,21 @@ def login(req: LoginRequest):
     if not user:
         raise HTTPException(status_code=401, detail="Невалидно потребителско име или парола")
 
-    return {
-        "success": True,
-        "user": {
-            "id": user["id"],
-            "username": user["username"],
-            "role": user["role"],
-            "full_name": user["full_name"],
-            "company_id": user["company_id"],
-            "company_name": user["company_name"],
-            "location_id": user["location_id"],
-            "location_name": user["location_name"]
-        }
+    user_obj = {
+        "id": user["id"],
+        "username": user["username"],
+        "role": user["role"],
+        "full_name": user["full_name"],
+        "company_id": user["company_id"],
+        "company_name": user["company_name"],
+        "location_id": user["location_id"],
+        "location_name": user["location_name"]
     }
+    set_session_cookie(response, user_obj, request)
+    return {"success": True, "user": user_obj}
 
 @app.post("/api/auth/pin-login")
-def pin_login(req: PinLoginRequest):
+def pin_login(req: PinLoginRequest, request: Request, response: Response):
     conn = get_connection()
     c = conn.cursor()
 
@@ -115,17 +123,16 @@ def pin_login(req: PinLoginRequest):
         loc = c.fetchone()
         conn.close()
         if loc:
-            return {
-                "success": True,
-                "user": {
-                    "role": "employee",
-                    "full_name": f"Администратор: {loc['name']}",
-                    "company_id": loc["company_id"],
-                    "company_name": loc["company_name"],
-                    "location_id": loc["id"],
-                    "location_name": loc["name"]
-                }
+            user_obj = {
+                "role": "employee",
+                "full_name": f"Администратор: {loc['name']}",
+                "company_id": loc["company_id"],
+                "company_name": loc["company_name"],
+                "location_id": loc["id"],
+                "location_name": loc["name"]
             }
+            set_session_cookie(response, user_obj, request)
+            return {"success": True, "user": user_obj}
 
     if req.location_id:
         c.execute("""
@@ -149,20 +156,19 @@ def pin_login(req: PinLoginRequest):
     if not loc:
         raise HTTPException(status_code=401, detail="Невалиден ПИН код за този обект")
 
-    return {
-        "success": True,
-        "user": {
-            "role": "employee",
-            "full_name": f"Служител: {loc['name']}",
-            "company_id": loc["company_id"],
-            "company_name": loc["company_name"],
-            "location_id": loc["id"],
-            "location_name": loc["name"]
-        }
+    user_obj = {
+        "role": "employee",
+        "full_name": f"Служител: {loc['name']}",
+        "company_id": loc["company_id"],
+        "company_name": loc["company_name"],
+        "location_id": loc["id"],
+        "location_name": loc["name"]
     }
+    set_session_cookie(response, user_obj, request)
+    return {"success": True, "user": user_obj}
 
 @app.post("/api/auth/register")
-def register(req: RegisterRequest):
+def register(req: RegisterRequest, request: Request, response: Response):
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT id FROM users WHERE username = ?", (req.username,))
@@ -175,6 +181,7 @@ def register(req: RegisterRequest):
     if existing_comp:
         company_id = existing_comp["id"]
     else:
+        import random
         c.execute("""
             INSERT INTO companies (name, uic)
             VALUES (?, ?)
@@ -182,8 +189,8 @@ def register(req: RegisterRequest):
         company_id = c.lastrowid
         c.execute("""
             INSERT INTO locations (company_id, name, code, stock_account, revenue_account, pin_code)
-            VALUES (?, 'Обект 1 (Централен)', 'O1', '3041', '7021', '1234')
-        """, (company_id,))
+            VALUES (?, 'Обект 1 (Централен)', 'O1', '3041', '7021', ?)
+        """, (company_id, str(random.randint(1000, 9999))))
 
     pwd_hash = hash_password(req.password)
     c.execute("""
@@ -194,28 +201,51 @@ def register(req: RegisterRequest):
     c.execute("UPDATE companies SET accountant_user_id = ? WHERE id = ? AND accountant_user_id IS NULL", (user_id, company_id))
     conn.commit()
     conn.close()
+    user_obj = {
+        "id": user_id,
+        "username": req.username,
+        "role": "accountant",
+        "full_name": req.contact_person or req.firm_name,
+        "company_id": company_id,
+        "company_name": req.firm_name
+    }
+    set_session_cookie(response, user_obj, request)
     return {
         "success": True,
         "message": "Успешна регистрация! Вече можете да влезете в профила си.",
-        "user": {
-            "id": user_id,
-            "username": req.username,
-            "role": "accountant",
-            "company_id": company_id,
-            "company_name": req.firm_name
-        }
+        "user": user_obj
     }
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    user = get_current_user_optional(request)
+    if not user:
+        return {"authenticated": False, "user": None}
+    return {"authenticated": True, "user": user}
+
+@app.post("/api/auth/logout")
+def auth_logout(response: Response):
+    clear_session_cookie(response)
+    return {"success": True}
 
 # ----------------- Company & Location Endpoints -----------------
 @app.get("/api/companies")
-def get_companies(accountant_id: Optional[int] = None):
+def get_companies(accountant_id: Optional[int] = None, user: dict = Depends(require_user)):
     conn = get_connection()
     c = conn.cursor()
-    if accountant_id:
+    if user.get("role") == "accountant":
+        c.execute("SELECT * FROM companies WHERE accountant_user_id = ? ORDER BY name", (user["id"],))
+    elif user.get("role") == "employee":
+        c.execute("SELECT * FROM companies WHERE id = ? ORDER BY name", (user.get("company_id"),))
+    elif accountant_id:
         c.execute("SELECT * FROM companies WHERE accountant_user_id = ? ORDER BY name", (accountant_id,))
     else:
         c.execute("SELECT * FROM companies ORDER BY name")
-    companies = [dict(row) for row in c.fetchall()]
+    companies = []
+    for row in c.fetchall():
+        d = dict(row)
+        d.pop("chart_of_accounts_json", None)
+        companies.append(d)
     conn.close()
     return {"companies": companies}
 
@@ -229,7 +259,10 @@ class CompanyCreateRequest(BaseModel):
     accountant_user_id: Optional[int] = None
 
 @app.post("/api/companies")
-def create_company(req: CompanyCreateRequest):
+def create_company(req: CompanyCreateRequest, user: dict = Depends(require_user)):
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Само счетоводител или администратор може да добавя фирми.")
+    owner_id = user["id"] if user.get("role") == "accountant" else req.accountant_user_id
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT id FROM companies WHERE uic = ?", (req.uic.strip(),))
@@ -240,7 +273,7 @@ def create_company(req: CompanyCreateRequest):
     c.execute("""
         INSERT INTO companies (name, uic, vat_number, mol, iban, bank_name, accountant_user_id)
         VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (req.name.strip(), req.uic.strip(), vat, req.mol, req.iban, req.bank_name, req.accountant_user_id))
+    """, (req.name.strip(), req.uic.strip(), vat, req.mol, req.iban, req.bank_name, owner_id))
     comp_id = c.lastrowid
     # Create default Location 1 with unique PIN
     import random
@@ -256,8 +289,13 @@ def create_company(req: CompanyCreateRequest):
 @app.post("/api/companies/import-excel")
 async def import_companies_excel(
     file: UploadFile = File(...),
-    accountant_user_id: Optional[int] = Form(None)
+    accountant_user_id: Optional[int] = Form(None),
+    user: dict = Depends(require_user)
 ):
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Само счетоводител или администратор може да импортира фирми.")
+    if user.get("role") == "accountant":
+        accountant_user_id = user["id"]
     import random, re, csv
 
     raw_bytes = await file.read()
@@ -383,9 +421,10 @@ async def import_companies_excel(
     }
 
 @app.get("/api/companies/{company_id}")
-def get_company(company_id: int):
+def get_company(company_id: int, user: dict = Depends(require_user)):
     import json
     conn = get_connection()
+    verify_company_access(user, company_id, conn)
     c = conn.cursor()
     c.execute("SELECT * FROM companies WHERE id = ?", (company_id,))
     comp = c.fetchone()
@@ -404,8 +443,59 @@ def get_company(company_id: int):
     d.pop("chart_of_accounts_json", None)
     return {"company": d}
 
+@app.get("/api/companies/{company_id}/archive")
+def get_company_archive(
+    company_id: int,
+    location_id: Optional[int] = None,
+    q: Optional[str] = None,
+    user: dict = Depends(require_user)
+):
+    """Дигитален Архив на обработените и преименувани фактури за фирмата (с подпапки и търсене)."""
+    conn = get_connection()
+    verify_company_access(user, company_id, conn)
+    c = conn.cursor()
+    query = """
+        SELECT d.id, d.batch_id, d.company_id, d.location_id,
+               d.original_name, d.archived_name, d.file_size, d.mime_type,
+               d.detected_partner, d.detected_invoice_num, d.detected_date, d.detected_amount,
+               d.uploaded_at, d.archived_at,
+               b.year, b.month,
+               l.name as location_name, l.code as location_code
+        FROM documents d
+        JOIN batches b ON d.batch_id = b.id
+        JOIN locations l ON d.location_id = l.id
+        WHERE d.company_id = ? AND COALESCE(d.is_archived, 0) = 1
+    """
+    params = [company_id]
+    if location_id:
+        query += " AND d.location_id = ?"
+        params.append(location_id)
+    query += " ORDER BY COALESCE(d.archived_at, d.uploaded_at) DESC, d.id DESC"
+    c.execute(query, params)
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+
+    if q and q.strip():
+        needle = q.strip().lower()
+        rows = [
+            r for r in rows
+            if needle in (r.get("archived_name") or "").lower()
+            or needle in (r.get("original_name") or "").lower()
+            or needle in (r.get("detected_partner") or "").lower()
+            or needle in (r.get("detected_invoice_num") or "").lower()
+            or needle in (r.get("detected_date") or "").lower()
+            or needle in str(r.get("detected_amount") or "").lower()
+            or needle in (r.get("location_name") or "").lower()
+        ]
+    return {"documents": rows, "count": len(rows)}
+
 @app.post("/api/companies/{company_id}/import-chart-of-accounts")
-async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)):
+async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...), user: dict = Depends(require_user)):
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Нямате права за промяна на сметкоплана.")
+    conn_chk = get_connection()
+    verify_company_access(user, company_id, conn_chk)
+    conn_chk.close()
     import json, re, csv
 
     raw_bytes = await file.read()
@@ -519,8 +609,9 @@ async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)
     }
 
 @app.put("/api/companies/{company_id}")
-def update_company(company_id: int, req: CompanyUpdateRequest):
+def update_company(company_id: int, req: CompanyUpdateRequest, user: dict = Depends(require_user)):
     conn = get_connection()
+    verify_company_access(user, company_id, conn)
     c = conn.cursor()
     c.execute("""
         UPDATE companies 
@@ -532,8 +623,9 @@ def update_company(company_id: int, req: CompanyUpdateRequest):
     return {"success": True, "message": "Данните на фирмата бяха успешно обновени!"}
 
 @app.get("/api/companies/{company_id}/locations")
-def get_locations(company_id: int):
+def get_locations(company_id: int, user: dict = Depends(require_user)):
     conn = get_connection()
+    verify_company_access(user, company_id, conn)
     c = conn.cursor()
     c.execute("SELECT * FROM locations WHERE company_id = ? ORDER BY id", (company_id,))
     locations = [dict(row) for row in c.fetchall()]
@@ -541,9 +633,15 @@ def get_locations(company_id: int):
     return {"locations": locations}
 
 @app.put("/api/locations/{location_id}")
-def update_location(location_id: int, req: LocationUpdateRequest):
+def update_location(location_id: int, req: LocationUpdateRequest, user: dict = Depends(require_user)):
     conn = get_connection()
     c = conn.cursor()
+    c.execute("SELECT company_id FROM locations WHERE id = ?", (location_id,))
+    loc_row = c.fetchone()
+    if not loc_row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Обектът не е намерен")
+    verify_company_access(user, loc_row["company_id"], conn)
     c.execute("""
         UPDATE locations 
         SET name = ?, stock_account = ?, revenue_account = ?, bank_account = ?, vat_purchase_account = ?, pin_code = ?
@@ -554,10 +652,12 @@ def update_location(location_id: int, req: LocationUpdateRequest):
     return {"success": True, "message": "Обектът беше успешно обновен!"}
 
 @app.post("/api/companies/{company_id}/locations")
-def add_location(company_id: int, req: LocationUpdateRequest):
+def add_location(company_id: int, req: LocationUpdateRequest, user: dict = Depends(require_user)):
     conn = get_connection()
+    verify_company_access(user, company_id, conn)
     c = conn.cursor()
-    code = f"O{len(get_locations(company_id)['locations']) + 1}"
+    c.execute("SELECT COUNT(*) as cnt FROM locations WHERE company_id = ?", (company_id,))
+    code = f"O{c.fetchone()['cnt'] + 1}"
     c.execute("""
         INSERT INTO locations (company_id, name, code, stock_account, revenue_account, bank_account, vat_purchase_account, pin_code)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -569,8 +669,9 @@ def add_location(company_id: int, req: LocationUpdateRequest):
 
 # ----------------- Batches & Document Endpoints -----------------
 @app.get("/api/batches/{company_id}/{location_id}/{year}/{month}")
-def get_or_create_batch(company_id: int, location_id: int, year: int, month: int):
+def get_or_create_batch(company_id: int, location_id: int, year: int, month: int, user: dict = Depends(require_user)):
     conn = get_connection()
+    verify_location_access(user, company_id, location_id, conn)
     c = conn.cursor()
     c.execute("""
         SELECT * FROM batches 
@@ -590,7 +691,7 @@ def get_or_create_batch(company_id: int, location_id: int, year: int, month: int
 
     batch_id = batch["id"]
 
-    # Get documents in this batch (with package info so UI separates new vs already sent)
+    # Get ACTIVE (non-archived) documents in this batch so processed ones cleanly move to Digital Archive!
     c.execute("""
         SELECT d.id, d.filename, d.original_name, d.file_size, d.mime_type, d.doc_type, 
                d.detected_partner, d.detected_invoice_num, d.detected_amount, 
@@ -598,11 +699,14 @@ def get_or_create_batch(company_id: int, location_id: int, year: int, month: int
                p.package_number, p.status as package_status
         FROM documents d
         LEFT JOIN packages p ON d.package_id = p.id
-        WHERE d.batch_id = ?
+        WHERE d.batch_id = ? AND COALESCE(d.is_archived, 0) = 0
         ORDER BY d.uploaded_at DESC
     """, (batch_id,))
     documents = [dict(row) for row in c.fetchall()]
     pending_count = sum(1 for d in documents if d["package_id"] is None)
+
+    c.execute("SELECT COUNT(*) as cnt FROM documents WHERE company_id = ? AND COALESCE(is_archived, 0) = 1", (company_id,))
+    archived_count = c.fetchone()["cnt"]
 
     # Get numbered packages for this batch
     c.execute("""
@@ -631,7 +735,8 @@ def get_or_create_batch(company_id: int, location_id: int, year: int, month: int
         "packages": packages,
         "exports": exports,
         "total_documents": len(documents),
-        "pending_count": pending_count
+        "pending_count": pending_count,
+        "archived_count": archived_count
     }
 
 # ----------------- Unified Document Upload -----------------
@@ -642,9 +747,11 @@ async def upload_document(
     year: int = Form(...),
     month: int = Form(...),
     uploaded_by: str = Form("employee"),
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    user: dict = Depends(require_user)
 ):
     conn = get_connection()
+    verify_location_access(user, company_id, location_id, conn)
     c = conn.cursor()
 
     # Get or create batch
@@ -731,14 +838,15 @@ async def upload_document(
 # ----------------- Delete Document -----------------
 @app.delete("/api/documents/{doc_id}")
 @app.post("/api/documents/{doc_id}/delete")
-def delete_document(doc_id: int):
+def delete_document(doc_id: int, user: dict = Depends(require_user)):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id, batch_id, file_path FROM documents WHERE id = ?", (doc_id,))
+    c.execute("SELECT id, batch_id, company_id, location_id, file_path FROM documents WHERE id = ?", (doc_id,))
     doc = c.fetchone()
     if not doc:
         conn.close()
         raise HTTPException(status_code=404, detail="Документът не е намерен")
+    verify_location_access(user, doc["company_id"], doc["location_id"], conn)
     
     file_path = doc["file_path"]
     batch_id = doc["batch_id"]
@@ -755,7 +863,7 @@ def delete_document(doc_id: int):
     conn.commit()
     
     # Get remaining count
-    c.execute("SELECT COUNT(*) as count FROM documents WHERE batch_id = ?", (batch_id,))
+    c.execute("SELECT COUNT(*) as count FROM documents WHERE batch_id = ? AND COALESCE(is_archived, 0) = 0", (batch_id,))
     total_count = c.fetchone()["count"]
     conn.close()
     
@@ -768,23 +876,30 @@ def delete_document(doc_id: int):
 
 # ----------------- View / Download Document File -----------------
 @app.get("/api/documents/{doc_id}/view")
-def view_document_file(doc_id: int):
+def view_document_file(doc_id: int, user: dict = Depends(require_user)):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id, company_id, location_id, filename, original_name, file_path, mime_type, uploaded_at, file_data FROM documents WHERE id = ?", (doc_id,))
+    c.execute("SELECT id, company_id, location_id, filename, original_name, archived_name, file_path, mime_type, uploaded_at, file_data FROM documents WHERE id = ?", (doc_id,))
     doc = c.fetchone()
-    conn.close()
     if not doc:
+        conn.close()
         raise HTTPException(status_code=404, detail="Документът не е намерен")
+    verify_location_access(user, doc["company_id"], doc["location_id"], conn)
+    conn.close()
 
     media_type = doc["mime_type"] or ("application/pdf" if (doc["filename"] or "").lower().endswith(".pdf") else "image/jpeg")
 
-    # 1. Serve directly from SQLite BLOB if present (reliable across Windows/Linux/Render)
+    # 1. Serve directly from SQLite/Postgres BLOB if present (reliable across Windows/Linux/Render)
+    display_name = doc["archived_name"] or doc["original_name"] or f"doc_{doc_id}.jpg"
     if doc["file_data"]:
+        from urllib.parse import quote
         return Response(
             content=doc["file_data"],
             media_type=media_type,
-            headers={"Cache-Control": "private, max-age=3600"}
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "Content-Disposition": f"inline; filename*=UTF-8''{quote(display_name)}"
+            }
         )
 
     # 2. Check if saved file_path exists on disk
@@ -804,14 +919,14 @@ def view_document_file(doc_id: int):
         return FileResponse(
             actual_path,
             media_type=media_type,
-            filename=doc["original_name"]
+            filename=display_name
         )
 
     raise HTTPException(status_code=404, detail="Изображението не е намерено на сървъра. Моля, качете фактурата отново.")
 
 # ----------------- Submit Batch for Processing (Creates Numbered Package) -----------------
 @app.post("/api/batches/{batch_id}/submit")
-def submit_batch(batch_id: int):
+def submit_batch(batch_id: int, user: dict = Depends(require_user)):
     conn = get_connection()
     c = conn.cursor()
 
@@ -827,6 +942,7 @@ def submit_batch(batch_id: int):
     if not batch:
         conn.close()
         raise HTTPException(status_code=404, detail="Пакетът не е намерен")
+    verify_location_access(user, batch["company_id"], batch["location_id"], conn)
 
     # Select ONLY new/unsubmitted documents in this batch
     c.execute("SELECT id FROM documents WHERE batch_id = ? AND package_id IS NULL", (batch_id,))
@@ -873,7 +989,7 @@ def submit_batch(batch_id: int):
 
 # ----------------- Admin Package Queue, ZIP Download & Triple-Lock Return -----------------
 @app.get("/api/admin/packages")
-def admin_list_packages(status: Optional[str] = None):
+def admin_list_packages(status: Optional[str] = None, user: dict = Depends(require_admin)):
     conn = get_connection()
     c = conn.cursor()
     query = """
@@ -911,7 +1027,7 @@ def admin_list_packages(status: Optional[str] = None):
     return {"packages": packages}
 
 @app.get("/api/admin/packages/{package_id}/download-zip")
-def admin_download_package_zip(package_id: int):
+def admin_download_package_zip(package_id: int, user: dict = Depends(require_admin)):
     import zipfile, json, re
 
     conn = get_connection()
@@ -1024,7 +1140,8 @@ async def admin_upload_package_result(
     doc_count: int = Form(0),
     expected_uic: Optional[str] = Form(None),
     expected_company_id: Optional[int] = Form(None),
-    expected_location_id: Optional[int] = Form(None)
+    expected_location_id: Optional[int] = Form(None),
+    user: dict = Depends(require_admin)
 ):
     conn = get_connection()
     c = conn.cursor()
@@ -1091,7 +1208,7 @@ async def admin_upload_package_result(
 
 # ----------------- Daily Auto-Collect, Month Status & Global Month Close -----------------
 @app.post("/api/admin/daily-pull")
-def admin_daily_pull():
+def admin_daily_pull(user: dict = Depends(require_admin)):
     """Автоматично събира всички нови (неизпратени) снимки от ВСИЧКИ фирми и обекти в нови пратки."""
     conn = get_connection()
     c = conn.cursor()
@@ -1156,7 +1273,7 @@ def admin_daily_pull():
     }
 
 @app.get("/api/admin/month-status/{company_id}/{location_id}/{year}/{month}")
-def admin_get_month_status(company_id: int, location_id: int, year: int, month: int):
+def admin_get_month_status(company_id: int, location_id: int, year: int, month: int, user: dict = Depends(require_admin)):
     conn = get_connection()
     c = conn.cursor()
     c.execute("""
@@ -1172,7 +1289,7 @@ def admin_get_month_status(company_id: int, location_id: int, year: int, month: 
     return {"status": "closed" if is_closed else "open", "batch_id": row["id"], "processed_at": row["processed_at"]}
 
 @app.post("/api/admin/close-month/{year}/{month}")
-def admin_close_month_all(year: int, month: int):
+def admin_close_month_all(year: int, month: int, user: dict = Depends(require_admin)):
     """Затваря месец (year/month) за ВСИЧКИ фирми и обекти с 1 клик."""
     conn = get_connection()
     c = conn.cursor()
@@ -1215,7 +1332,8 @@ async def admin_upload_monthly_result(
     file_type: str = Form("purchase_xls"),
     doc_count: int = Form(0),
     is_supplementary: bool = Form(False),
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    user: dict = Depends(require_admin)
 ):
     """Тройно-защитено качване на месечен или допълнителен (закъснял) .xls файл директно в правилния период."""
     conn = get_connection()
@@ -1273,8 +1391,54 @@ async def admin_upload_monthly_result(
         "message": f"[{tag}] Файл „{safe_name}“ е качен в {info['comp_name']} — {info['loc_name']} за период {month:02d}.{year}!"
     }
 
+class ArchiveDocumentRequest(BaseModel):
+    detected_partner: str
+    detected_invoice_num: str
+    detected_date: str
+    detected_amount: Optional[float] = None
+    page_num: Optional[int] = None
+
+@app.post("/api/admin/documents/{doc_id}/archive")
+def admin_archive_document(doc_id: int, req: ArchiveDocumentRequest, user: dict = Depends(require_admin)):
+    """Преименува обработената снимка (Дата__Доставчик__№Фактура__Сума) и я мести от Входящи в Дигиталния Архив."""
+    import re
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, original_name FROM documents WHERE id = ?", (doc_id,))
+    doc = c.fetchone()
+    if not doc:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Документът не е намерен")
+
+    ext = os.path.splitext(doc["original_name"] or ".jpg")[1].lower() or ".jpg"
+    # Normalize date DD.MM.YYYY -> YYYY-MM-DD for clean sorting
+    d_str = req.detected_date.strip()
+    m = re.match(r"^(\d{2})\.(\d{2})\.(\d{4})$", d_str)
+    iso_date = f"{m.group(3)}-{m.group(2)}-{m.group(1)}" if m else re.sub(r"[^0-9A-Za-z-]", "-", d_str)
+    safe_partner = re.sub(r'[\\/:*?"<>|]+', "", req.detected_partner.strip()).replace(" ", "_")[:42]
+    safe_num = re.sub(r"[^0-9A-Za-z_-]", "", req.detected_invoice_num.strip())
+    amt_part = f"__{req.detected_amount:.2f}EUR" if req.detected_amount is not None else ""
+    page_part = f"_стр{req.page_num}" if req.page_num else ""
+    archived_name = f"{iso_date}__{safe_partner}__№{safe_num}{amt_part}{page_part}{ext}"
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    c.execute("""
+        UPDATE documents
+        SET is_archived = 1,
+            archived_name = ?,
+            detected_partner = ?,
+            detected_invoice_num = ?,
+            detected_date = ?,
+            detected_amount = ?,
+            archived_at = ?
+        WHERE id = ?
+    """, (archived_name, req.detected_partner.strip(), req.detected_invoice_num.strip(), d_str, req.detected_amount, now_str, doc_id))
+    conn.commit()
+    conn.close()
+    return {"success": True, "doc_id": doc_id, "archived_name": archived_name}
+
 @app.get("/api/accountant/alerts")
-def get_accountant_late_alerts(accountant_id: Optional[int] = None):
+def get_accountant_late_alerts(accountant_id: Optional[int] = None, user: dict = Depends(require_user)):
     """Връща всички несвалени ЗАКЪСНЕЛИ (допълнителни) файлове от ВСИЧКИ фирми и обекти на счетоводителя."""
     conn = get_connection()
     c = conn.cursor()
@@ -1291,7 +1455,13 @@ def get_accountant_late_alerts(accountant_id: Optional[int] = None):
           AND (e.filename LIKE '%Dopulnitelna%' OR b.status = 'closed')
     """
     params = []
-    if accountant_id:
+    if user.get("role") == "accountant":
+        query += " AND comp.accountant_user_id = ?"
+        params.append(user["id"])
+    elif user.get("role") == "employee":
+        query += " AND b.company_id = ? AND b.location_id = ?"
+        params.extend([user.get("company_id"), user.get("location_id")])
+    elif accountant_id:
         query += " AND comp.accountant_user_id = ?"
         params.append(accountant_id)
     query += " ORDER BY e.created_at DESC"
@@ -1302,14 +1472,21 @@ def get_accountant_late_alerts(accountant_id: Optional[int] = None):
 
 # ----------------- Individual Export Download / Preview (Marks as Downloaded -> Clears Active List) -----------------
 @app.get("/api/exports/{export_id}/download")
-def download_export_by_id(export_id: int, inline: bool = False):
+def download_export_by_id(export_id: int, inline: bool = False, user: dict = Depends(require_user)):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id, filename, file_path, file_data, downloaded_at FROM export_files WHERE id = ?", (export_id,))
+    c.execute("""
+        SELECT e.id, e.filename, e.file_path, e.file_data, e.downloaded_at,
+               b.company_id, b.location_id
+        FROM export_files e
+        JOIN batches b ON e.batch_id = b.id
+        WHERE e.id = ?
+    """, (export_id,))
     exp = c.fetchone()
     if not exp:
         conn.close()
         raise HTTPException(status_code=404, detail="Файлът не е намерен")
+    verify_location_access(user, exp["company_id"], exp["location_id"], conn)
 
     file_bytes = exp["file_data"]
     if not file_bytes and exp["file_path"] and os.path.exists(exp["file_path"]):
@@ -1347,7 +1524,7 @@ def download_export_by_id(export_id: int, inline: bool = False):
 
 # ----------------- Process Batch (Admin AI & Microinvest Export) -----------------
 @app.post("/api/batches/{batch_id}/process")
-def process_batch(batch_id: int):
+def process_batch(batch_id: int, user: dict = Depends(require_admin)):
     conn = get_connection()
     c = conn.cursor()
     
@@ -1460,9 +1637,15 @@ def process_batch(batch_id: int):
 
 # ----------------- Download Export File -----------------
 @app.get("/api/batches/{batch_id}/download/{file_type}")
-def download_export_file(batch_id: int, file_type: str):
+def download_export_file(batch_id: int, file_type: str, user: dict = Depends(require_user)):
     conn = get_connection()
     c = conn.cursor()
+    c.execute("SELECT company_id, location_id FROM batches WHERE id = ?", (batch_id,))
+    b = c.fetchone()
+    if not b:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Пакетът не е намерен")
+    verify_location_access(user, b["company_id"], b["location_id"], conn)
     c.execute("""
         SELECT * FROM export_files 
         WHERE batch_id = ? AND file_type = ? 

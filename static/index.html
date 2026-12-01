@@ -388,6 +388,23 @@
         </div>
       </div>
 
+      <!-- Accountant Section Switcher: Workspace vs Digital Archive -->
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 p-2 rounded-2xl border border-slate-800">
+        <div class="flex items-center gap-2">
+          <button id="acc-tab-btn-workspace" onclick="switchAccountantTab('workspace')" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all">
+            <span>📥</span> Работен панел
+          </button>
+          <button id="acc-tab-btn-archive" onclick="switchAccountantTab('archive')" class="px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all">
+            <span>🗄️</span> Дигитален Архив
+            <span id="acc-archive-badge" class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">0</span>
+          </button>
+        </div>
+        <span class="text-[11px] text-slate-400 px-2 hidden sm:inline">Обработените фактури се преименуват автоматично и се местят в подпапки в Архива</span>
+      </div>
+
+      <!-- TAB 1: WORKSPACE (Incoming Folder + Ready Exports + History) -->
+      <div id="acc-tab-workspace" class="space-y-6">
+
       <!-- Single Stylish Folder: Качени фактури за месеца -->
       <div class="bg-slate-900/90 border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-4">
@@ -558,6 +575,65 @@
           </button>
           <div id="acc-downloaded-history-list" class="hidden mt-2 space-y-1.5 max-h-60 overflow-y-auto pr-1">
             <p class="text-xs text-slate-500 py-3 text-center">Все още няма изтеглени файлове.</p>
+          </div>
+        </div>
+      </div>
+
+      </div> <!-- END TAB 1: WORKSPACE -->
+
+      <!-- TAB 2: DIGITAL ARCHIVE (Subfolders: Firm -> Location -> Month -> Supplier) -->
+      <div id="acc-tab-archive" class="hidden space-y-4">
+        <div class="bg-slate-900/90 border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-2xl shadow-inner">
+                🗄️
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                  Дигитален Архив на фирмата
+                  <span id="archive-total-pill" class="text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full font-mono">0 документа</span>
+                </h3>
+                <p class="text-xs text-slate-400">Всяка обработена фактура е преименувана с дата, доставчик, номер и сума и подредена в подпапки.</p>
+              </div>
+            </div>
+
+            <!-- View Mode Toggle: By Month vs By Supplier -->
+            <div class="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
+              <button id="archive-mode-month" onclick="setArchiveGroupMode('month')" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold shadow transition-all">
+                📅 По месеци
+              </button>
+              <button id="archive-mode-supplier" onclick="setArchiveGroupMode('supplier')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white font-semibold transition-all">
+                📂 По доставчици
+              </button>
+            </div>
+          </div>
+
+          <!-- Search & Location Filter Bar -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="relative flex-1 min-w-[220px]">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
+              <input
+                type="text"
+                id="archive-search-input"
+                oninput="debouncedLoadArchive()"
+                placeholder="Търси по доставчик, № фактура, дата (напр. 2026-11) или сума..."
+                class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl pl-9 pr-3 py-2 text-xs text-white outline-none"
+              />
+            </div>
+            <select id="archive-location-filter" onchange="loadCompanyArchive()" class="bg-slate-950 border border-slate-700 text-white text-xs rounded-xl px-3 py-2 outline-none">
+              <option value="">Всички обекти</option>
+            </select>
+            <button onclick="loadCompanyArchive()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors">
+              ↻ Обнови
+            </button>
+          </div>
+
+          <!-- Collapsible Subfolder Tree Container -->
+          <div id="acc-archive-tree" class="space-y-3">
+            <div class="p-8 text-center text-xs text-slate-500 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
+              Все още няма архивирани фактури за тази фирма. След обработка на пратка, снимките автоматично ще се преименуват и подредят тук.
+            </div>
           </div>
         </div>
       </div>
@@ -1237,7 +1313,10 @@
       }
     }
 
-    function logout() {
+    async function logout() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+      } catch (e) {}
       try {
         localStorage.removeItem('izriadno_user_session');
       } catch (e) {}
@@ -1342,6 +1421,11 @@
       await loadCompanyDetails(true);
       await loadBatchData();
       await loadAccountantLateAlerts();
+      if (accountantActiveTab === 'archive') {
+        await loadCompanyArchive();
+      } else {
+        refreshArchiveBadgeCount();
+      }
     }
 
     async function promptAddNewCompany() {
@@ -1939,9 +2023,245 @@
 
         // Render ACTIVE (not yet downloaded) exports vs DOWNLOADED HISTORY
         renderAccountantExports(STATE.exports);
+        refreshArchiveBadgeCount();
       } catch (err) {
         console.warn('Backend load error:', err);
       }
+    }
+
+    // =========================================================
+    // DIGITAL ARCHIVE (Subfolders: Company -> Location -> Month -> Supplier)
+    // =========================================================
+    let accountantActiveTab = 'workspace';
+    let archiveGroupMode = 'month';
+    let archiveDocsCache = [];
+    let archiveSearchTimer = null;
+
+    function switchAccountantTab(tab) {
+      accountantActiveTab = tab;
+      const ws = document.getElementById('acc-tab-workspace');
+      const ar = document.getElementById('acc-tab-archive');
+      const btnWs = document.getElementById('acc-tab-btn-workspace');
+      const btnAr = document.getElementById('acc-tab-btn-archive');
+      if (!ws || !ar || !btnWs || !btnAr) return;
+
+      if (tab === 'archive') {
+        ws.classList.add('hidden');
+        ar.classList.remove('hidden');
+        btnWs.className = 'px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all';
+        btnAr.className = 'px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all';
+        populateArchiveLocationFilter();
+        loadCompanyArchive();
+      } else {
+        ar.classList.add('hidden');
+        ws.classList.remove('hidden');
+        btnWs.className = 'px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all';
+        btnAr.className = 'px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all';
+      }
+    }
+
+    function populateArchiveLocationFilter() {
+      const sel = document.getElementById('archive-location-filter');
+      if (!sel) return;
+      const prev = sel.value;
+      const opts = ['<option value="">Всички обекти</option>'].concat(
+        (currentLocations || []).map(l => `<option value="${l.id}">${l.name}</option>`)
+      );
+      sel.innerHTML = opts.join('');
+      if (prev && (currentLocations || []).some(l => String(l.id) === String(prev))) {
+        sel.value = prev;
+      }
+    }
+
+    function setArchiveGroupMode(mode) {
+      archiveGroupMode = mode;
+      const btnM = document.getElementById('archive-mode-month');
+      const btnS = document.getElementById('archive-mode-supplier');
+      if (btnM && btnS) {
+        if (mode === 'month') {
+          btnM.className = 'px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold shadow transition-all';
+          btnS.className = 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-white font-semibold transition-all';
+        } else {
+          btnM.className = 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-white font-semibold transition-all';
+          btnS.className = 'px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold shadow transition-all';
+        }
+      }
+      renderArchiveTree(archiveDocsCache);
+    }
+
+    function debouncedLoadArchive() {
+      clearTimeout(archiveSearchTimer);
+      archiveSearchTimer = setTimeout(() => loadCompanyArchive(), 250);
+    }
+
+    async function refreshArchiveBadgeCount() {
+      if (!STATE.companyId) return;
+      try {
+        const res = await fetch(`/api/companies/${STATE.companyId}/archive`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const badge = document.getElementById('acc-archive-badge');
+        if (badge) badge.innerText = data.total ?? 0;
+      } catch (e) {}
+    }
+
+    async function loadCompanyArchive() {
+      const treeEl = document.getElementById('acc-archive-tree');
+      const totalPill = document.getElementById('archive-total-pill');
+      const badge = document.getElementById('acc-archive-badge');
+      if (!treeEl || !STATE.companyId) return;
+
+      const q = (document.getElementById('archive-search-input')?.value || '').trim();
+      const locId = document.getElementById('archive-location-filter')?.value || '';
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (locId) params.set('location_id', locId);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+
+      try {
+        const res = await fetch(`/api/companies/${STATE.companyId}/archive${qs}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        archiveDocsCache = data.documents || [];
+        if (totalPill) totalPill.innerText = `${archiveDocsCache.length} документа`;
+        if (!q && !locId && badge) badge.innerText = archiveDocsCache.length;
+        renderArchiveTree(archiveDocsCache);
+      } catch (e) {
+        console.warn('Archive load error:', e);
+      }
+    }
+
+    function formatMonthBg(year, month) {
+      const names = ['', 'Януари', 'Февруари', 'Март', 'Април', 'Май', 'Юни', 'Юли', 'Август', 'Септември', 'Октомври', 'Ноември', 'Декември'];
+      const m = parseInt(month, 10) || 0;
+      return `${year}-${String(m).padStart(2, '0')} (${names[m] || m})`;
+    }
+
+    function escapeHtmlAttr(str) {
+      return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    }
+
+    function renderArchiveDocRow(d) {
+      const displayName = d.archived_name || d.original_name || `Документ #${d.id}`;
+      const safeName = escapeHtmlAttr(displayName);
+      const dateStr = d.detected_date || (d.uploaded_at ? d.uploaded_at.slice(0, 10) : '');
+      const amtStr = d.detected_amount != null ? `${Number(d.detected_amount).toFixed(2)} €` : '';
+      const invStr = d.detected_invoice_num ? `№ ${d.detected_invoice_num}` : '';
+      const kbStr = d.file_size ? `${(d.file_size / 1024).toFixed(0)} KB` : '';
+      return `
+        <div class="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800/90 hover:border-emerald-500/40 flex flex-wrap items-center justify-between gap-2 text-xs transition-colors">
+          <div onclick="openDocPreview(${d.id}, '${safeName}', ${d.file_size || 0}, '${escapeHtmlAttr(dateStr)}', '${escapeHtmlAttr(d.mime_type || '')}')" class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+            <span class="text-base shrink-0">${d.mime_type && d.mime_type.includes('pdf') ? '📑' : '🧾'}</span>
+            <div class="min-w-0">
+              <p class="font-mono text-[11px] font-semibold text-white hover:text-emerald-300 truncate transition-colors">${displayName}</p>
+              <p class="text-[10px] text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
+                ${dateStr ? `<span>📅 ${dateStr}</span>` : ''}
+                ${invStr ? `<span class="text-indigo-300 font-mono">${invStr}</span>` : ''}
+                ${amtStr ? `<span class="text-emerald-400 font-bold font-mono">${amtStr}</span>` : ''}
+                ${kbStr ? `<span class="text-slate-500">${kbStr}</span>` : ''}
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="openDocPreview(${d.id}, '${safeName}', ${d.file_size || 0}, '${escapeHtmlAttr(dateStr)}', '${escapeHtmlAttr(d.mime_type || '')}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95">
+              <span>🔍</span> Преглед
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderArchiveTree(docs) {
+      const treeEl = document.getElementById('acc-archive-tree');
+      if (!treeEl) return;
+
+      if (!docs || docs.length === 0) {
+        treeEl.innerHTML = `
+          <div class="p-8 text-center text-xs text-slate-500 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
+            Няма намерени архивирани фактури. След обработка на пратка, снимките автоматично се преименуват и подреждат тук в подпапки.
+          </div>
+        `;
+        return;
+      }
+
+      // Group Level 1: Location
+      const byLoc = {};
+      for (const d of docs) {
+        const locKey = d.location_name || 'Основен обект';
+        if (!byLoc[locKey]) byLoc[locKey] = [];
+        byLoc[locKey].push(d);
+      }
+
+      const locHtml = Object.entries(byLoc).map(([locName, locDocs]) => {
+        let innerHtml = '';
+        if (archiveGroupMode === 'month') {
+          // Location -> Month -> Supplier
+          const byMonth = {};
+          for (const d of locDocs) {
+            const mKey = `${d.year || 2026}-${String(d.month || 1).padStart(2, '0')}`;
+            if (!byMonth[mKey]) byMonth[mKey] = { label: formatMonthBg(d.year || 2026, d.month || 1), docs: [] };
+            byMonth[mKey].docs.push(d);
+          }
+          innerHtml = Object.entries(byMonth).sort((a, b) => b[0].localeCompare(a[0])).map(([, mObj]) => {
+            const bySup = {};
+            for (const d of mObj.docs) {
+              const sKey = d.detected_partner || 'Неразпознат доставчик';
+              if (!bySup[sKey]) bySup[sKey] = [];
+              bySup[sKey].push(d);
+            }
+            const supHtml = Object.entries(bySup).sort((a, b) => a[0].localeCompare(b[0], 'bg')).map(([supName, sDocs]) => `
+              <details open class="bg-slate-900/70 border border-slate-800/80 rounded-xl overflow-hidden">
+                <summary class="px-3.5 py-2 cursor-pointer flex items-center justify-between text-xs font-semibold text-indigo-300 hover:bg-slate-800/60 select-none">
+                  <span class="flex items-center gap-2"><span>🏢</span> ${supName}</span>
+                  <span class="text-[10px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded-full">${sDocs.length} бр.</span>
+                </summary>
+                <div class="p-2.5 pt-1 space-y-1.5">
+                  ${sDocs.map(renderArchiveDocRow).join('')}
+                </div>
+              </details>
+            `).join('');
+
+            return `
+              <details open class="bg-slate-950/60 border border-slate-800 rounded-xl overflow-hidden">
+                <summary class="px-4 py-2.5 cursor-pointer flex items-center justify-between text-xs font-bold text-amber-300 hover:bg-slate-900/80 select-none">
+                  <span class="flex items-center gap-2"><span>📅</span> ${mObj.label}</span>
+                  <span class="text-[10px] font-mono text-amber-200/80 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">${mObj.docs.length} ф-ри</span>
+                </summary>
+                <div class="p-3 pt-1.5 space-y-2">${supHtml}</div>
+              </details>
+            `;
+          }).join('');
+        } else {
+          // Location -> Supplier -> Invoices
+          const bySup = {};
+          for (const d of locDocs) {
+            const sKey = d.detected_partner || 'Неразпознат доставчик';
+            if (!bySup[sKey]) bySup[sKey] = [];
+            bySup[sKey].push(d);
+          }
+          innerHtml = Object.entries(bySup).sort((a, b) => a[0].localeCompare(b[0], 'bg')).map(([supName, sDocs]) => `
+            <details open class="bg-slate-950/60 border border-slate-800 rounded-xl overflow-hidden">
+              <summary class="px-4 py-2.5 cursor-pointer flex items-center justify-between text-xs font-bold text-indigo-300 hover:bg-slate-900/80 select-none">
+                <span class="flex items-center gap-2"><span>📂</span> ${supName}</span>
+                <span class="text-[10px] font-mono text-indigo-200/80 bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 rounded-full">${sDocs.length} ф-ри</span>
+              </summary>
+              <div class="p-3 pt-1.5 space-y-1.5">${sDocs.map(renderArchiveDocRow).join('')}</div>
+            </details>
+          `).join('');
+        }
+
+        return `
+          <details open class="bg-slate-900/90 border border-emerald-500/25 rounded-2xl overflow-hidden shadow-lg">
+            <summary class="px-4 py-3 cursor-pointer flex items-center justify-between text-xs md:text-sm font-bold text-emerald-300 bg-emerald-950/25 hover:bg-emerald-950/40 select-none">
+              <span class="flex items-center gap-2"><span>🏪</span> ${locName}</span>
+              <span class="text-[11px] font-mono text-emerald-200 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">${locDocs.length} документа</span>
+            </summary>
+            <div class="p-3.5 space-y-3">${innerHtml}</div>
+          </details>
+        `;
+      }).join('');
+
+      treeEl.innerHTML = locHtml;
     }
 
     function renderAccountantExports(exportsList) {
@@ -2583,8 +2903,8 @@
       }
     }
 
-    // Initial Startup: Show Landing Page by default or auto-restore user session
-    window.addEventListener('DOMContentLoaded', () => {
+    // Initial Startup: Verify signed server session cookie (HttpOnly)
+    window.addEventListener('DOMContentLoaded', async () => {
       checkMasterGatekeeper();
 
       // Check if URL contains ?pin=XXXX (e.g. sent to shop worker via Viber)
@@ -2596,19 +2916,23 @@
         return;
       }
 
-      // Check if user session is saved in localStorage (survives mobile refresh)
-      const savedSession = localStorage.getItem('izriadno_user_session');
-      if (savedSession) {
-        try {
-          const user = JSON.parse(savedSession);
-          enterAppForRole(user);
-        } catch (e) {
-          localStorage.removeItem('izriadno_user_session');
-          showLandingPage();
+      // Verify real HttpOnly server session via /api/auth/me
+      try {
+        const res = await fetch('/api/auth/me');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.authenticated && data.user) {
+            enterAppForRole(data.user);
+            return;
+          }
         }
-      } else {
-        showLandingPage();
-      }
+      } catch (e) {}
+
+      // No valid server session -> clear any stale localStorage & show landing
+      try {
+        localStorage.removeItem('izriadno_user_session');
+      } catch (e) {}
+      showLandingPage();
     });
   </script>
 </body>

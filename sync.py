@@ -27,6 +27,13 @@ DIR_READY = os.path.join(BASE_DIR, "gotovi")
 DIR_ARCHIVE = os.path.join(BASE_DIR, "arhiv")
 
 DEFAULT_SERVER = "https://izriadno-fakturi.onrender.com"
+ADMIN_API_KEY = os.environ.get("ADMIN_API_KEY", "izriadno-admin-sync-8027-key")
+
+def admin_headers(extra: dict = None) -> dict:
+    h = {"X-Admin-Key": ADMIN_API_KEY}
+    if extra:
+        h.update(extra)
+    return h
 
 TRANSLIT = {
     'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z','и':'i','й':'y',
@@ -53,7 +60,8 @@ def build_relative_path(manifest: dict) -> str:
 
 def cmd_status(server: str):
     url = f"{server.rstrip('/')}/api/admin/packages"
-    with urllib.request.urlopen(url, timeout=20) as r:
+    req = urllib.request.Request(url, headers=admin_headers())
+    with urllib.request.urlopen(req, timeout=20) as r:
         data = json.loads(r.read().decode("utf-8"))
     pkgs = data.get("packages", [])
     if not pkgs:
@@ -70,7 +78,8 @@ def cmd_status(server: str):
 def cmd_pull(server: str):
     ensure_dirs()
     url = f"{server.rstrip('/')}/api/admin/packages?status=submitted"
-    with urllib.request.urlopen(url, timeout=20) as r:
+    req = urllib.request.Request(url, headers=admin_headers())
+    with urllib.request.urlopen(req, timeout=20) as r:
         data = json.loads(r.read().decode("utf-8"))
     pkgs = data.get("packages", [])
     if not pkgs:
@@ -81,7 +90,8 @@ def cmd_pull(server: str):
         pkg_id = p["id"]
         zip_url = f"{server.rstrip('/')}/api/admin/packages/{pkg_id}/download-zip"
         print(f"Сваляне на Пратка №{p['package_number']} (PKG-{pkg_id}): {p['company_name']} (ЕИК {p['company_uic']}) — {p['location_name']}...")
-        with urllib.request.urlopen(zip_url, timeout=60) as r:
+        zip_req = urllib.request.Request(zip_url, headers=admin_headers())
+        with urllib.request.urlopen(zip_req, timeout=60) as r:
             zip_bytes = r.read()
 
         with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
@@ -171,7 +181,7 @@ def cmd_push(server: str):
             req = urllib.request.Request(
                 url,
                 data=payload,
-                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                headers=admin_headers({"Content-Type": f"multipart/form-data; boundary={boundary}"}),
                 method="POST",
             )
             try:
@@ -200,10 +210,29 @@ def cmd_push(server: str):
     if not uploaded_any:
         print("Няма нови готови .xls файлове за качване в папка gotovi\\.")
 
+def archive_document(server: str, doc_id: int, partner: str, doc_num: str, date_str: str, amount: float = None, page_num: int = None) -> dict:
+    """Преименува обработената фактура и я премества от общата папка в Дигиталния Архив на фирмата."""
+    url = f"{server.rstrip('/')}/api/admin/documents/{doc_id}/archive"
+    body = json.dumps({
+        "detected_partner": partner,
+        "detected_invoice_num": doc_num,
+        "detected_date": date_str,
+        "detected_amount": amount,
+        "page_num": page_num,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers=admin_headers({"Content-Type": "application/json"}),
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode("utf-8"))
+
 def cmd_pull_daily(server: str):
     """Автоматично събира ВСИЧКИ нови снимки от края на деня (без счетоводителят да е цъкал Изпрати) и ги сваля."""
     url = f"{server.rstrip('/')}/api/admin/daily-pull"
-    req = urllib.request.Request(url, data=b"", method="POST")
+    req = urllib.request.Request(url, data=b"", headers=admin_headers(), method="POST")
     with urllib.request.urlopen(req, timeout=25) as r:
         data = json.loads(r.read().decode("utf-8"))
     print(data.get("message", "Дневното събиране приключи."))

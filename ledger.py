@@ -24,7 +24,8 @@ DIR_ARCHIVE = os.path.join(BASE_DIR, "arhiv")
 def _check_month_status(server: str, company_id: int, location_id: int, year: int, month: int) -> str:
     url = f"{server.rstrip('/')}/api/admin/month-status/{company_id}/{location_id}/{year}/{month}"
     try:
-        with urllib.request.urlopen(url, timeout=15) as r:
+        req = urllib.request.Request(url, headers=sync.admin_headers())
+        with urllib.request.urlopen(req, timeout=15) as r:
             data = json.loads(r.read().decode("utf-8"))
             return data.get("status", "open")
     except Exception:
@@ -47,7 +48,7 @@ def _upload_monthly_xls(server: str, manifest: dict, year: int, month: int, file
     req = urllib.request.Request(
         url,
         data=payload,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        headers=sync.admin_headers({"Content-Type": f"multipart/form-data; boundary={boundary}"}),
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=30) as r:
@@ -216,7 +217,7 @@ def close_month_all(year: int, month: int, server: str = sync.DEFAULT_SERVER):
 
     # Mark month CLOSED globally across ALL locations on server
     close_url = f"{server.rstrip('/')}/api/admin/close-month/{year}/{month}"
-    req = urllib.request.Request(close_url, data=b"", method="POST")
+    req = urllib.request.Request(close_url, data=b"", headers=sync.admin_headers(), method="POST")
     with urllib.request.urlopen(req, timeout=20) as r:
         close_resp = json.loads(r.read().decode("utf-8"))
         print(f"🔒 {close_resp.get('message')} (Качени финални файлове: {uploaded_count})")

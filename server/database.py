@@ -189,6 +189,10 @@ def init_db():
             uploaded_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
             file_data {blob_type},
             package_id INTEGER,
+            is_archived INTEGER DEFAULT 0,
+            archived_name TEXT,
+            detected_date TEXT,
+            archived_at {dt_type},
             FOREIGN KEY (batch_id) REFERENCES batches(id),
             FOREIGN KEY (company_id) REFERENCES companies(id),
             FOREIGN KEY (location_id) REFERENCES locations(id)
@@ -240,6 +244,10 @@ def init_db():
         c.execute("ALTER TABLE companies ADD COLUMN IF NOT EXISTS chart_of_accounts_json TEXT")
         c.execute("ALTER TABLE locations ADD COLUMN IF NOT EXISTS bank_account TEXT DEFAULT '503'")
         c.execute("ALTER TABLE locations ADD COLUMN IF NOT EXISTS vat_purchase_account TEXT DEFAULT '453/1'")
+        c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS is_archived INTEGER DEFAULT 0")
+        c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS archived_name TEXT")
+        c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS detected_date TEXT")
+        c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP")
     else:
         c.execute("PRAGMA table_info(companies)")
         comp_cols = [row["name"] for row in c.fetchall()]
@@ -261,6 +269,14 @@ def init_db():
             c.execute("ALTER TABLE documents ADD COLUMN file_data BLOB")
         if "package_id" not in doc_cols:
             c.execute("ALTER TABLE documents ADD COLUMN package_id INTEGER")
+        if "is_archived" not in doc_cols:
+            c.execute("ALTER TABLE documents ADD COLUMN is_archived INTEGER DEFAULT 0")
+        if "archived_name" not in doc_cols:
+            c.execute("ALTER TABLE documents ADD COLUMN archived_name TEXT")
+        if "detected_date" not in doc_cols:
+            c.execute("ALTER TABLE documents ADD COLUMN detected_date TEXT")
+        if "archived_at" not in doc_cols:
+            c.execute("ALTER TABLE documents ADD COLUMN archived_at DATETIME")
 
         c.execute("PRAGMA table_info(export_files)")
         exp_cols = [row["name"] for row in c.fetchall()]
