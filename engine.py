@@ -300,9 +300,15 @@ def validate_invoices(rows, own_uic: str = None, chart_of_accounts=None):
         elif doc_type in ("Ф-ра", "ДИ", "КИ"):
             warnings.append(f"[ЛИПСВА ЕИК] {label}: Няма въведен ЕИК на доставчика.")
 
-        # 2. Суми & ДДС математика
+        # 2. Суми & ДДС математика (поддържа и Microinvest формат '162.01(1|162.01);32.40' и '194.41 (194.41|1|1)')
         try:
-            total = float(str(r.get("Сума*", "0")).replace(",", ".").replace(" ", ""))
+            raw_sum_str = str(r.get("Сума*", "0")).strip()
+            if ";" in raw_sum_str:
+                parts = [re.sub(r"\(.*?\)", "", p).strip() for p in raw_sum_str.split(";")]
+                total = round(sum(float(p.replace(",", ".").replace(" ", "")) for p in parts if p), 2)
+            else:
+                clean_sum = re.sub(r"\(.*?\)", "", raw_sum_str).strip()
+                total = round(float(clean_sum.replace(",", ".").replace(" ", "")), 2)
             if total <= 0 and doc_type != "КИ":
                 errors.append(f"[СУМА ГРЕШКА] {label}: Сумата трябва да е > 0 (получено: {total}).")
         except ValueError:
