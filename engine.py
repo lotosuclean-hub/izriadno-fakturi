@@ -408,7 +408,7 @@ def save_as_model_xls(rows, output_path):
         # Auto-determine official Microinvest VAT deal type (Col N) if not explicitly provided
         deal_type = r.get("Вид сделка", "")
         if not deal_type:
-            if doc_type in ("Ф-ра", "ДИ", "КИ") and "%" in accounts:
+            if doc_type in ("Ф-ра", "ДИ", "КИ") and ("%" in accounts or "453" in accounts):
                 if accounts.startswith("411"):
                     deal_type = "7 - Облагаеми доставки с 20% ДДС"
                 else:
