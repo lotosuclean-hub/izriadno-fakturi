@@ -83,6 +83,9 @@ def get_connection():
     if db_url:
         import psycopg2
         raw_conn = psycopg2.connect(db_url)
+        with raw_conn.cursor() as tz_cur:
+            tz_cur.execute("SET TIME ZONE 'Europe/Sofia'")
+        raw_conn.commit()
         return PGConnectionWrapper(raw_conn)
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH)

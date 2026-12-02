@@ -2,7 +2,18 @@ import os
 import io
 import shutil
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+try:
+    from zoneinfo import ZoneInfo
+    BG_TZ = ZoneInfo("Europe/Sofia")
+except Exception:
+    BG_TZ = timezone(timedelta(hours=2))
+
+def now_bg() -> datetime:
+    return datetime.now(BG_TZ)
+
+def now_bg_str() -> str:
+    return now_bg().strftime("%Y-%m-%d %H:%M:%S")
 from typing import Optional, List
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Request, status
 from fastapi.responses import FileResponse, Response, JSONResponse
@@ -1112,7 +1123,7 @@ async def upload_document(
     ext = os.path.splitext(file.filename)[1].lower()
     if not ext:
         ext = ".jpg"
-    unique_filename = f"DOC_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}{ext}"
+    unique_filename = f"DOC_{now_bg().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}{ext}"
     target_path = os.path.join(batch_dir, unique_filename)
 
     file_bytes = await file.read()
@@ -1290,7 +1301,7 @@ def submit_batch(batch_id: int, user: dict = Depends(require_user)):
     c.execute("SELECT COALESCE(MAX(package_number), 0) as max_num FROM packages WHERE batch_id = ?", (batch_id,))
     next_pkg_num = c.fetchone()["max_num"] + 1
 
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = now_bg_str()
     c.execute("""
         INSERT INTO packages (
             batch_id, accountant_user_id, company_id, location_id,
@@ -1455,7 +1466,7 @@ def admin_download_package_zip(package_id: int, user: dict = Depends(require_adm
     if pkg["status"] == "submitted":
         c.execute("""
             UPDATE packages SET status = 'downloaded', downloaded_at = ? WHERE id = ?
-        """, (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), package_id))
+        """, (now_bg_str(), package_id))
         conn.commit()
     conn.close()
 
@@ -1522,7 +1533,7 @@ async def admin_upload_package_result(
         fp.write(file_bytes)
 
     final_doc_count = doc_count if doc_count > 0 else pkg["doc_count"]
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = now_bg_str()
 
     c.execute("""
         INSERT INTO export_files (batch_id, package_id, file_type, filename, file_path, file_data, doc_count, downloaded_at)
@@ -1567,7 +1578,7 @@ def admin_daily_pull(user: dict = Depends(require_admin)):
         conn.close()
         return {"success": True, "created_packages": [], "total_docs": 0, "message": "Няма нови несъбрани фактури днес."}
 
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = now_bg_str()
     created = []
     total_docs = 0
 
@@ -1628,7 +1639,7 @@ def admin_close_month_all(year: int, month: int, user: dict = Depends(require_ad
     """Затваря месец (year/month) за ВСИЧКИ фирми и обекти с 1 клик."""
     conn = get_connection()
     c = conn.cursor()
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = now_bg_str()
 
     # Ensure a batch exists for every company+location for this month so late-invoice checks see 'closed'
     c.execute("SELECT id, company_id FROM locations")
@@ -1756,7 +1767,7 @@ def admin_archive_document(doc_id: int, req: ArchiveDocumentRequest, user: dict 
     page_part = f"_стр{req.page_num}" if req.page_num else ""
     archived_name = f"{iso_date}__{safe_partner}__№{safe_num}{amt_part}{page_part}{ext}"
 
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = now_bg_str()
     c.execute("""
         UPDATE documents
         SET is_archived = 1,
@@ -1973,7 +1984,7 @@ def download_export_by_id(export_id: int, inline: bool = False, user: dict = Dep
 
     # Mark as downloaded ONLY on actual download (not when previewing inline)
     if not inline and not exp["downloaded_at"]:
-        c.execute("UPDATE export_files SET downloaded_at = ? WHERE id = ?", (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), export_id))
+        c.execute("UPDATE export_files SET downloaded_at = ? WHERE id = ?", (now_bg_str(), export_id))
         conn.commit()
     conn.close()
 
@@ -2089,7 +2100,7 @@ def process_batch(batch_id: int, user: dict = Depends(require_admin)):
         UPDATE batches 
         SET status = 'completed', processed_at = ? 
         WHERE id = ?
-    """, (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), batch_id))
+    """, (now_bg_str(), batch_id))
     conn.commit()
     conn.close()
 
