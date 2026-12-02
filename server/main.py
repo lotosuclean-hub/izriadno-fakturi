@@ -1063,15 +1063,19 @@ def get_or_create_batch(company_id: int, location_id: int, year: int, month: int
     """, (batch_id,))
     packages = [dict(row) for row in c.fetchall()]
 
-    # Get export files (with package number and downloaded_at for clean active vs history split)
+    # Get export files: ALWAYS include ALL undownloaded ready files for this location (regardless of month!),
+    # plus the downloaded history for the currently selected month.
     c.execute("""
         SELECT e.id, e.file_type, e.filename, e.created_at, e.package_id,
-               e.doc_count, e.downloaded_at, p.package_number
+               e.doc_count, e.downloaded_at, p.package_number,
+               b.year as batch_year, b.month as batch_month
         FROM export_files e
+        JOIN batches b ON e.batch_id = b.id
         LEFT JOIN packages p ON e.package_id = p.id
         WHERE e.batch_id = ?
+           OR (b.company_id = ? AND b.location_id = ? AND e.downloaded_at IS NULL)
         ORDER BY e.created_at DESC
-    """, (batch_id,))
+    """, (batch_id, company_id, location_id))
     exports = [dict(row) for row in c.fetchall()]
 
     conn.close()
