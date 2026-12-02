@@ -145,6 +145,11 @@ def init_db():
             company_id INTEGER,
             location_id INTEGER,
             full_name TEXT NOT NULL,
+            firm_name TEXT,
+            uic TEXT,
+            phone TEXT,
+            email TEXT,
+            approval_status TEXT DEFAULT 'approved',
             created_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (company_id) REFERENCES companies(id),
             FOREIGN KEY (location_id) REFERENCES locations(id)
@@ -248,6 +253,11 @@ def init_db():
         c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS archived_name TEXT")
         c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS detected_date TEXT")
         c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP")
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS firm_name TEXT")
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS uic TEXT")
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT")
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT")
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS approval_status TEXT DEFAULT 'approved'")
     else:
         c.execute("PRAGMA table_info(companies)")
         comp_cols = [row["name"] for row in c.fetchall()]
@@ -288,6 +298,19 @@ def init_db():
             c.execute("ALTER TABLE export_files ADD COLUMN doc_count INTEGER DEFAULT 0")
         if "downloaded_at" not in exp_cols:
             c.execute("ALTER TABLE export_files ADD COLUMN downloaded_at DATETIME")
+
+        c.execute("PRAGMA table_info(users)")
+        user_cols = [row["name"] for row in c.fetchall()]
+        if "firm_name" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN firm_name TEXT")
+        if "uic" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN uic TEXT")
+        if "phone" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN phone TEXT")
+        if "email" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN email TEXT")
+        if "approval_status" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN approval_status TEXT DEFAULT 'approved'")
 
     # Seed initial pilot company and users if empty
     c.execute("SELECT COUNT(*) as count FROM companies")

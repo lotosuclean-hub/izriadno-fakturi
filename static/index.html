@@ -115,15 +115,13 @@
 
       <!-- Logged In State (Shows only when logged in) -->
       <div id="nav-user-actions" class="hidden flex items-center gap-2 sm:gap-3">
-        <div class="flex items-center gap-2 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
+        <button id="nav-profile-btn" type="button" onclick="openUserProfileModal()" class="flex items-center gap-2 bg-slate-950/80 hover:bg-slate-800 border border-slate-800 hover:border-indigo-500/50 px-3 py-1.5 rounded-xl text-xs text-left transition-colors cursor-pointer" title="Отвори и редактирай Моя профил и парола">
           <span id="nav-user-icon" class="text-sm">👤</span>
           <div>
             <span id="nav-user-name" class="font-bold text-white block leading-tight">Счетоводител</span>
             <span id="nav-user-role" class="text-[10px] text-slate-400">Кантора „Експерт“</span>
           </div>
-        </div>
-        <button id="btn-change-password" onclick="openChangePasswordModal()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors" title="Смяна на парола">
-          <span>🔑</span> <span class="hidden sm:inline">Парола</span>
+          <span id="nav-profile-gear" class="text-slate-400 text-xs ml-1">⚙️</span>
         </button>
         <button onclick="logout()" class="px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1 transition-colors" title="Изход от профила">
           <span>🚪</span> Изход
@@ -759,6 +757,28 @@
         </div>
       </div>
 
+      <!-- Admin Pending Registrations Approval Panel -->
+      <div id="admin-registrations-panel" class="bg-slate-900/90 border border-amber-500/35 rounded-2xl p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span class="text-xl">🆕</span>
+            <div>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                Заявки за регистрация на счетоводители
+                <span id="admin-pending-reg-badge" class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[10px]">0 чакащи</span>
+              </h4>
+              <p class="text-[11px] text-slate-400">Новите профили не могат да влизат, докато не се свържете с тях и не ги одобрите тук.</p>
+            </div>
+          </div>
+          <button onclick="loadAdminRegistrations()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold">
+            ↻ Обнови
+          </button>
+        </div>
+        <div id="admin-registrations-list" class="space-y-2">
+          <p class="text-xs text-slate-500 py-2">Няма чакащи заявки за одобрение.</p>
+        </div>
+      </div>
+
       <!-- Global Daily Collect & Month Close Automation Bar -->
       <div class="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xl">
         <div class="flex items-center gap-2.5">
@@ -1060,13 +1080,13 @@
   <!-- MODAL: REGISTRATION DIALOG                 -->
   <!-- ========================================== -->
   <div id="modal-register" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
       <div class="px-6 py-4 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
         <div class="flex items-center gap-2.5">
           <span class="text-xl">📝</span>
           <div>
-            <h3 class="text-base font-bold text-white">Регистрация на кантора</h3>
-            <p class="text-[11px] text-slate-400">Създайте профил за Вашата счетоводна дейност</p>
+            <h3 class="text-base font-bold text-white">Заявка за регистрация</h3>
+            <p class="text-[11px] text-slate-400">За счетоводни кантори, свободна професия и щатни счетоводители</p>
           </div>
         </div>
         <button onclick="closeRegisterModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">
@@ -1074,71 +1094,131 @@
         </button>
       </div>
 
-      <form onsubmit="submitRegisterForm(event)" class="p-6 space-y-3.5 text-xs">
+      <form onsubmit="submitRegisterForm(event)" class="p-6 space-y-3 text-xs overflow-y-auto">
         <div>
-          <label class="block text-slate-300 font-medium mb-1">Име на кантората / фирмата:</label>
-          <input type="text" id="reg-firm-name" placeholder="напр. Счетоводна Кантора „Експерт“" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+          <label class="block text-slate-300 font-medium mb-1">Име и фамилия: <span class="text-rose-400">*</span></label>
+          <input type="text" id="reg-contact" placeholder="напр. Мария Иванова" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
         </div>
-        <div>
-          <label class="block text-slate-300 font-medium mb-1">ЕИК / Булстат:</label>
-          <input type="text" id="reg-uic" placeholder="ЕИК / Булстат (9 или 13 цифри)" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">Телефон за връзка: <span class="text-rose-400">*</span></label>
+            <input type="tel" id="reg-phone" placeholder="0888 123 456" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+          </div>
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">Имейл: <span class="text-rose-400">*</span></label>
+            <input type="email" id="reg-email" placeholder="office@primer.bg" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+          </div>
         </div>
-        <div>
-          <label class="block text-slate-300 font-medium mb-1">Лице за контакт / МОЛ:</label>
-          <input type="text" id="reg-contact" placeholder="Иван Иванов" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+        <div class="pt-1 border-t border-slate-800/80 space-y-3">
+          <p class="text-[11px] text-slate-400">По желание (ако имате счетоводна кантора или фирма):</p>
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">Име на счетоводна кантора <span class="text-slate-500">(по желание)</span>:</label>
+            <input type="text" id="reg-firm-name" placeholder="напр. Счетоводна Кантора „Експерт“ ЕООД" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">ЕИК / БУЛСТАТ <span class="text-slate-500">(по желание)</span>:</label>
+            <input type="text" id="reg-uic" placeholder="9 или 10 цифри (незадължително)" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+          </div>
         </div>
-        <div>
-          <label class="block text-slate-300 font-medium mb-1">Потребителско име за вход:</label>
-          <input type="text" id="reg-username" placeholder="kantora_user" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
-        </div>
-        <div>
-          <label class="block text-slate-300 font-medium mb-1">Парола:</label>
-          <input type="password" id="reg-password" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+        <div class="pt-1 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">Потребителско име: <span class="text-rose-400">*</span></label>
+            <input type="text" id="reg-username" placeholder="maria_acc" required minlength="3" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">Парола (мин. 6 симв.): <span class="text-rose-400">*</span></label>
+            <input type="password" id="reg-password" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+          </div>
         </div>
 
-        <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95 mt-2">
-          <span>✨</span> СЪЗДАЙ СЧЕТОВОДЕН ПРОФИЛ
+        <div class="p-3 rounded-xl bg-indigo-950/40 border border-indigo-500/30 text-[11px] text-indigo-200/90">
+          ℹ️ След изпращане на заявката, наш представител ще се свърже с Вас на посочения телефон/имейл за потвърждение и активиране на профила.
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
+          <span>✨</span> ИЗПРАТИ ЗАЯВКА ЗА РЕГИСТРАЦИЯ
         </button>
       </form>
     </div>
   </div>
 
   <!-- ========================================== -->
-  <!-- MODAL: CHANGE PASSWORD                     -->
+  <!-- MODAL: MY PROFILE & PASSWORD               -->
   <!-- ========================================== -->
-  <div id="modal-change-password" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+  <div id="modal-user-profile" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
       <div class="px-6 py-4 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
         <div class="flex items-center gap-2.5">
-          <span class="text-xl">🔑</span>
+          <span class="text-xl">⚙️</span>
           <div>
-            <h3 class="text-base font-bold text-white">Смяна на парола</h3>
-            <p class="text-[11px] text-slate-400">Новата парола се записва криптирана в базата данни</p>
+            <h3 class="text-base font-bold text-white">Моят профил</h3>
+            <p class="text-[11px] text-slate-400">Данни на счетоводителя / кантората и смяна на парола</p>
           </div>
         </div>
-        <button onclick="closeChangePasswordModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">
+        <button onclick="closeUserProfileModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">
           ✕
         </button>
       </div>
 
-      <form onsubmit="submitChangePassword(event)" class="p-6 space-y-4 text-xs">
-        <div>
-          <label class="block text-slate-300 font-medium mb-1">Текуща парола:</label>
-          <input type="password" id="pwd-current" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
-        </div>
-        <div>
-          <label class="block text-slate-300 font-medium mb-1">Нова парола (мин. 6 символа):</label>
-          <input type="password" id="pwd-new" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
-        </div>
-        <div>
-          <label class="block text-slate-300 font-medium mb-1">Повтори новата парола:</label>
-          <input type="password" id="pwd-confirm" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
-        </div>
+      <div class="p-6 overflow-y-auto space-y-6 text-xs">
+        <!-- Section 1: Profile & Accounting Firm Details -->
+        <form onsubmit="submitProfileUpdate(event)" class="space-y-3">
+          <h4 class="font-bold text-sm text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
+            <span>📋</span> Данни на счетоводителя / кантората
+          </h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-slate-300 font-medium mb-1">Име и фамилия на счетоводителя:</label>
+              <input type="text" id="prof-full-name" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-medium" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">Име на кантората / фирмата <span class="text-slate-500">(по желание)</span>:</label>
+              <input type="text" id="prof-firm-name" placeholder="напр. Кантора „Експерт“ ЕООД" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">ЕИК / БУЛСТАТ <span class="text-slate-500">(по желание)</span>:</label>
+              <input type="text" id="prof-uic" placeholder="9 или 10 цифри" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">Телефон:</label>
+              <input type="tel" id="prof-phone" placeholder="0888 123 456" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">Имейл:</label>
+              <input type="email" id="prof-email" placeholder="office@primer.bg" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow flex items-center justify-center gap-2 transition-all active:scale-95">
+            <span>💾</span> ЗАПАЗИ ДАННИТЕ НА ПРОФИЛА
+          </button>
+        </form>
 
-        <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
-          <span>💾</span> ЗАПАЗИ НОВАТА ПАРОЛА
-        </button>
-      </form>
+        <div class="h-[1px] bg-slate-800"></div>
+
+        <!-- Section 2: Change Password -->
+        <form onsubmit="submitChangePassword(event)" class="space-y-3">
+          <h4 class="font-bold text-sm text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+            <span>🔑</span> Смяна на парола
+          </h4>
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">Текуща парола:</label>
+            <input type="password" id="pwd-current" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-emerald-500" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">Нова парола (мин. 6 симв.):</label>
+              <input type="password" id="pwd-new" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">Повтори новата парола:</label>
+              <input type="password" id="pwd-confirm" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow flex items-center justify-center gap-2 transition-all active:scale-95">
+            <span>🔑</span> ПРОМЕНИ ПАРОЛАТА
+          </button>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -1378,9 +1458,11 @@
     async function submitRegisterForm(e) {
       e.preventDefault();
       const payload = {
-        firm_name: document.getElementById('reg-firm-name').value.trim(),
-        uic: document.getElementById('reg-uic').value.trim(),
-        contact_person: document.getElementById('reg-contact').value.trim(),
+        full_name: document.getElementById('reg-contact').value.trim(),
+        phone: document.getElementById('reg-phone').value.trim(),
+        email: document.getElementById('reg-email').value.trim(),
+        firm_name: document.getElementById('reg-firm-name').value.trim() || null,
+        uic: document.getElementById('reg-uic').value.trim() || null,
         username: document.getElementById('reg-username').value.trim(),
         password: document.getElementById('reg-password').value
       };
@@ -1393,15 +1475,39 @@
         });
         const data = await res.json();
         if (res.ok && data.success) {
-          alert(data.message);
+          alert('✅ ' + (data.message || 'Заявката за регистрация е получена! Ще се свържем с Вас за активиране.'));
           closeRegisterModal();
-          currentUser = data.user;
-          enterAppForRole(currentUser);
+          e.target.reset();
         } else {
-          alert('Грешка при регистрация: ' + (data.detail || 'Моля опитайте отново'));
+          alert('❌ Грешка при регистрация: ' + (data.detail || 'Моля опитайте отново'));
         }
       } catch (err) {
         alert('Грешка при връзка със сървъра: ' + err.message);
+      }
+    }
+
+    function updateNavUserHeader(user) {
+      document.getElementById('nav-user-name').innerText = user.full_name || user.username;
+      const profileBtn = document.getElementById('nav-profile-btn');
+      const gearIcon = document.getElementById('nav-profile-gear');
+      const canEditProfile = (user.role === 'admin' || user.role === 'accountant');
+      if (profileBtn) {
+        profileBtn.disabled = !canEditProfile;
+        profileBtn.classList.toggle('cursor-pointer', canEditProfile);
+        profileBtn.classList.toggle('cursor-default', !canEditProfile);
+      }
+      if (gearIcon) {
+        gearIcon.classList.toggle('hidden', !canEditProfile);
+      }
+      if (user.role === 'admin') {
+        document.getElementById('nav-user-role').innerText = user.firm_name ? `🛡️ ${user.firm_name}` : '🛡️ Администратор';
+        document.getElementById('nav-user-icon').innerText = '🛡️';
+      } else if (user.role === 'accountant') {
+        document.getElementById('nav-user-role').innerText = user.firm_name ? `💼 ${user.firm_name}` : '💼 Счетоводител';
+        document.getElementById('nav-user-icon').innerText = '💼';
+      } else if (user.role === 'employee') {
+        document.getElementById('nav-user-role').innerText = '📱 Обект / Служител';
+        document.getElementById('nav-user-icon').innerText = '📱';
       }
     }
 
@@ -1418,30 +1524,17 @@
 
       // Update Nav Header
       document.getElementById('nav-user-actions').classList.remove('hidden');
-      document.getElementById('nav-user-name').innerText = user.full_name || user.username;
-      const pwdBtn = document.getElementById('btn-change-password');
-      if (pwdBtn) {
-        if (user.role === 'admin' || user.role === 'accountant') {
-          pwdBtn.classList.remove('hidden');
-        } else {
-          pwdBtn.classList.add('hidden');
-        }
-      }
-      
+      updateNavUserHeader(user);
+
       if (user.role === 'admin') {
-        document.getElementById('nav-user-role').innerText = '🛡️ Администратор';
-        document.getElementById('nav-user-icon').innerText = '🛡️';
         document.getElementById('view-admin').classList.remove('hidden');
         loadAdminPackages();
+        loadAdminRegistrations();
       } else if (user.role === 'accountant') {
-        document.getElementById('nav-user-role').innerText = '💼 Счетоводна Кантора';
-        document.getElementById('nav-user-icon').innerText = '💼';
         document.getElementById('view-accountant').classList.remove('hidden');
         if (user.company_id) STATE.companyId = user.company_id;
         loadAccountantCompanies();
       } else if (user.role === 'employee') {
-        document.getElementById('nav-user-role').innerText = '📱 Обект / Служител';
-        document.getElementById('nav-user-icon').innerText = '📱';
         document.getElementById('view-mobile').classList.remove('hidden');
         if (user.company_id) STATE.companyId = user.company_id;
         if (user.location_id) STATE.locationId = user.location_id;
@@ -1450,18 +1543,73 @@
       }
     }
 
-    function openChangePasswordModal() {
-      const m = document.getElementById('modal-change-password');
+    async function openUserProfileModal() {
+      if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'accountant')) return;
+      const m = document.getElementById('modal-user-profile');
       if (m) m.classList.remove('hidden');
+
+      // Clear password fields
       ['pwd-current', 'pwd-new', 'pwd-confirm'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
+
+      // Pre-fill from currentUser, then refresh fresh copy from server
+      document.getElementById('prof-full-name').value = currentUser.full_name || '';
+      document.getElementById('prof-firm-name').value = currentUser.firm_name || '';
+      document.getElementById('prof-uic').value = currentUser.uic || '';
+      document.getElementById('prof-phone').value = currentUser.phone || '';
+      document.getElementById('prof-email').value = currentUser.email || '';
+
+      try {
+        const res = await fetch('/api/auth/profile');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.profile) {
+            document.getElementById('prof-full-name').value = data.profile.full_name || '';
+            document.getElementById('prof-firm-name').value = data.profile.firm_name || '';
+            document.getElementById('prof-uic').value = data.profile.uic || '';
+            document.getElementById('prof-phone').value = data.profile.phone || '';
+            document.getElementById('prof-email').value = data.profile.email || '';
+          }
+        }
+      } catch (e) {}
     }
 
-    function closeChangePasswordModal() {
-      const m = document.getElementById('modal-change-password');
+    function closeUserProfileModal() {
+      const m = document.getElementById('modal-user-profile');
       if (m) m.classList.add('hidden');
+    }
+
+    async function submitProfileUpdate(e) {
+      e.preventDefault();
+      const payload = {
+        full_name: document.getElementById('prof-full-name').value.trim(),
+        firm_name: document.getElementById('prof-firm-name').value.trim() || null,
+        uic: document.getElementById('prof-uic').value.trim() || null,
+        phone: document.getElementById('prof-phone').value.trim() || null,
+        email: document.getElementById('prof-email').value.trim() || null
+      };
+      try {
+        const res = await fetch('/api/auth/profile', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          currentUser = data.user;
+          try {
+            localStorage.setItem('izriadno_user_session', JSON.stringify(currentUser));
+          } catch (err) {}
+          updateNavUserHeader(currentUser);
+          alert('✅ ' + (data.message || 'Данните на профила бяха запазени!'));
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при запис на профила'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
+      }
     }
 
     async function submitChangePassword(e) {
@@ -1486,12 +1634,103 @@
         const data = await res.json();
         if (res.ok && data.success) {
           alert('✅ ' + (data.message || 'Паролата беше променена успешно!'));
-          closeChangePasswordModal();
+          ['pwd-current', 'pwd-new', 'pwd-confirm'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+          });
         } else {
           alert('❌ ' + (data.detail || 'Грешка при смяна на паролата'));
         }
       } catch (err) {
         alert('Грешка при връзка със сървъра: ' + err.message);
+      }
+    }
+
+    async function loadAdminRegistrations() {
+      const listEl = document.getElementById('admin-registrations-list');
+      const badgeEl = document.getElementById('admin-pending-reg-badge');
+      if (!listEl) return;
+      try {
+        const res = await fetch('/api/admin/registrations');
+        if (!res.ok) return;
+        const data = await res.json();
+        const regs = data.registrations || [];
+        const pending = regs.filter(r => r.approval_status === 'pending');
+        if (badgeEl) badgeEl.innerText = `${pending.length} чакащи`;
+
+        if (regs.length === 0) {
+          listEl.innerHTML = `<p class="text-xs text-slate-500 py-2">Няма регистрирани счетоводители.</p>`;
+          return;
+        }
+
+        listEl.innerHTML = regs.map(r => {
+          const isPending = r.approval_status === 'pending';
+          const isRejected = r.approval_status === 'rejected';
+          const statusBadge = isPending
+            ? `<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold">⏳ Чака одобрение</span>`
+            : (isRejected
+                ? `<span class="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[10px] font-bold">❌ Отхвърлен</span>`
+                : `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">✅ Одобрен</span>`);
+          const actions = isPending
+            ? `<div class="flex items-center gap-1.5 shrink-0">
+                 <button onclick="approveRegistration(${r.id})" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-all active:scale-95">✅ Одобри</button>
+                 <button onclick="rejectRegistration(${r.id})" class="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-800 text-rose-300 border border-rose-500/30 text-[11px] font-semibold transition-all active:scale-95">✕ Отхвърли</button>
+               </div>`
+            : (isRejected
+                ? `<button onclick="approveRegistration(${r.id})" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-200 text-[11px] font-semibold">✅ Одобри все пак</button>`
+                : '');
+          return `
+            <div class="p-3 rounded-xl bg-slate-950/75 border ${isPending ? 'border-amber-500/45' : 'border-slate-800'} flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-bold text-white">👤 ${r.full_name}</span>
+                  <span class="font-mono text-[11px] text-indigo-300">@${r.username}</span>
+                  ${statusBadge}
+                </div>
+                <p class="text-[11px] text-slate-400 flex flex-wrap items-center gap-2.5">
+                  ${r.firm_name ? `<span>🏢 ${r.firm_name}</span>` : '<span>Свободна професия / без кантора</span>'}
+                  ${r.uic ? `<span class="font-mono">ЕИК: ${r.uic}</span>` : ''}
+                  ${r.phone ? `<span class="text-emerald-300 font-mono">📞 ${r.phone}</span>` : ''}
+                  ${r.email ? `<span class="text-cyan-300">✉️ ${r.email}</span>` : ''}
+                </p>
+              </div>
+              ${actions}
+            </div>
+          `;
+        }).join('');
+      } catch (e) {
+        console.warn('Admin registrations load error:', e);
+      }
+    }
+
+    async function approveRegistration(userId) {
+      try {
+        const res = await fetch(`/api/admin/registrations/${userId}/approve`, { method: 'POST' });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          alert('✅ ' + data.message);
+          loadAdminRegistrations();
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при одобрение'));
+        }
+      } catch (e) {
+        alert('Грешка: ' + e.message);
+      }
+    }
+
+    async function rejectRegistration(userId) {
+      if (!confirm('Сигурни ли сте, че искате да отхвърлите тази заявка за регистрация?')) return;
+      try {
+        const res = await fetch(`/api/admin/registrations/${userId}/reject`, { method: 'POST' });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          alert(data.message);
+          loadAdminRegistrations();
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при отхвърляне'));
+        }
+      } catch (e) {
+        alert('Грешка: ' + e.message);
       }
     }
 

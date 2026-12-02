@@ -50,12 +50,21 @@ class PinLoginRequest(BaseModel):
     location_id: Optional[int] = None
 
 class RegisterRequest(BaseModel):
-    firm_name: str
-    uic: str
+    full_name: Optional[str] = None
+    contact_person: Optional[str] = None
+    firm_name: Optional[str] = None
+    uic: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
     username: str
     password: str
-    contact_person: Optional[str] = None
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str
+    firm_name: Optional[str] = None
+    uic: Optional[str] = None
     phone: Optional[str] = None
+    email: Optional[str] = None
 
 class CompanyUpdateRequest(BaseModel):
     name: str
@@ -92,11 +101,21 @@ def login(req: LoginRequest, request: Request, response: Response):
     if not user:
         raise HTTPException(status_code=401, detail="Невалидно потребителско име или парола")
 
+    status = (user["approval_status"] or "approved").lower()
+    if status == "pending":
+        raise HTTPException(status_code=403, detail="Заявката Ви за регистрация все още чака одобрение от администратор. Ще се свържем с Вас за активиране.")
+    if status == "rejected":
+        raise HTTPException(status_code=403, detail="Заявката за регистрация е отказана. Моля, свържете се с администратор.")
+
     user_obj = {
         "id": user["id"],
         "username": user["username"],
         "role": user["role"],
         "full_name": user["full_name"],
+        "firm_name": user["firm_name"],
+        "uic": user["uic"],
+        "phone": user["phone"],
+        "email": user["email"],
         "company_id": user["company_id"],
         "company_name": user["company_name"],
         "location_id": user["location_id"],
@@ -168,52 +187,43 @@ def pin_login(req: PinLoginRequest, request: Request, response: Response):
     return {"success": True, "user": user_obj}
 
 @app.post("/api/auth/register")
-def register(req: RegisterRequest, request: Request, response: Response):
+def register(req: RegisterRequest):
+    uname = (req.username or "").strip()
+    pwd = (req.password or "").strip()
+    full_name = (req.full_name or req.contact_person or req.firm_name or "").strip()
+    firm_name = (req.firm_name or "").strip() or None
+    uic = (req.uic or "").strip() or None
+    phone = (req.phone or "").strip() or None
+    email = (req.email or "").strip() or None
+
+    if not uname or len(uname) < 3:
+        raise HTTPException(status_code=400, detail="Потребителското име трябва да е поне 3 символа.")
+    if len(pwd) < 6:
+        raise HTTPException(status_code=400, detail="Паролата трябва да е поне 6 символа.")
+    if not full_name:
+        raise HTTPException(status_code=400, detail="Моля, въведете Вашето име и фамилия.")
+    if not phone and not email:
+        raise HTTPException(status_code=400, detail="Моля, посочете телефон или имейл, за да се свържем с Вас.")
+
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id FROM users WHERE username = ?", (req.username,))
+    c.execute("SELECT id FROM users WHERE username = ?", (uname,))
     if c.fetchone():
         conn.close()
-        raise HTTPException(status_code=400, detail="Това потребителско име вече е заето")
+        raise HTTPException(status_code=400, detail="Това потребителско име вече е заето.")
 
-    c.execute("SELECT id FROM companies WHERE uic = ?", (req.uic,))
-    existing_comp = c.fetchone()
-    if existing_comp:
-        company_id = existing_comp["id"]
-    else:
-        import random
-        c.execute("""
-            INSERT INTO companies (name, uic)
-            VALUES (?, ?)
-        """, (req.firm_name, req.uic))
-        company_id = c.lastrowid
-        c.execute("""
-            INSERT INTO locations (company_id, name, code, stock_account, revenue_account, pin_code)
-            VALUES (?, 'Обект 1 (Централен)', 'O1', '3041', '7021', ?)
-        """, (company_id, str(random.randint(1000, 9999))))
-
-    pwd_hash = hash_password(req.password)
+    pwd_hash = hash_password(pwd)
     c.execute("""
-        INSERT INTO users (username, password_hash, role, company_id, full_name)
-        VALUES (?, ?, 'accountant', ?, ?)
-    """, (req.username, pwd_hash, company_id, req.contact_person or req.firm_name))
-    user_id = c.lastrowid
-    c.execute("UPDATE companies SET accountant_user_id = ? WHERE id = ? AND accountant_user_id IS NULL", (user_id, company_id))
+        INSERT INTO users (username, password_hash, role, company_id, full_name, firm_name, uic, phone, email, approval_status)
+        VALUES (?, ?, 'accountant', NULL, ?, ?, ?, ?, ?, 'pending')
+    """, (uname, pwd_hash, full_name, firm_name, uic, phone, email))
     conn.commit()
     conn.close()
-    user_obj = {
-        "id": user_id,
-        "username": req.username,
-        "role": "accountant",
-        "full_name": req.contact_person or req.firm_name,
-        "company_id": company_id,
-        "company_name": req.firm_name
-    }
-    set_session_cookie(response, user_obj, request)
+
     return {
         "success": True,
-        "message": "Успешна регистрация! Вече можете да влезете в профила си.",
-        "user": user_obj
+        "pending_approval": True,
+        "message": "Заявката за регистрация е получена успешно! Ще се свържем с Вас на посочения телефон/имейл за потвърждение и активиране на профила."
     }
 
 @app.get("/api/auth/me")
@@ -255,6 +265,99 @@ def change_password(req: ChangePasswordRequest, user: dict = Depends(require_use
     conn.commit()
     conn.close()
     return {"success": True, "message": "Паролата беше променена успешно!"}
+
+@app.get("/api/auth/profile")
+def get_my_profile(user: dict = Depends(require_user)):
+    if user.get("role") not in ("admin", "accountant") or not user.get("id"):
+        raise HTTPException(status_code=403, detail="Профилът е достъпен само за администратор или счетоводител.")
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT id, username, role, full_name, firm_name, uic, phone, email, approval_status, created_at
+        FROM users WHERE id = ?
+    """, (user["id"],))
+    row = c.fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Потребителят не е намерен.")
+    return {"profile": dict(row)}
+
+@app.put("/api/auth/profile")
+def update_my_profile(req: ProfileUpdateRequest, request: Request, response: Response, user: dict = Depends(require_user)):
+    if user.get("role") not in ("admin", "accountant") or not user.get("id"):
+        raise HTTPException(status_code=403, detail="Само администратор или счетоводител може да редактира профила си.")
+    full_name = (req.full_name or "").strip()
+    if not full_name:
+        raise HTTPException(status_code=400, detail="Името не може да бъде празно.")
+
+    firm_name = (req.firm_name or "").strip() or None
+    uic = (req.uic or "").strip() or None
+    phone = (req.phone or "").strip() or None
+    email = (req.email or "").strip() or None
+
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        UPDATE users
+        SET full_name = ?, firm_name = ?, uic = ?, phone = ?, email = ?
+        WHERE id = ?
+    """, (full_name, firm_name, uic, phone, email, user["id"]))
+    conn.commit()
+    conn.close()
+
+    updated_user = dict(user)
+    updated_user["full_name"] = full_name
+    updated_user["firm_name"] = firm_name
+    updated_user["uic"] = uic
+    updated_user["phone"] = phone
+    updated_user["email"] = email
+    set_session_cookie(response, updated_user, request)
+    return {"success": True, "message": "Данните на профила бяха запазени успешно!", "user": updated_user}
+
+@app.get("/api/admin/registrations")
+def admin_list_registrations(user: dict = Depends(require_admin)):
+    """Връща всички чакащи и скорошни регистрации на счетоводители за одобрение от администратора."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT id, username, full_name, firm_name, uic, phone, email,
+               COALESCE(approval_status, 'approved') as approval_status, created_at
+        FROM users
+        WHERE role = 'accountant'
+        ORDER BY CASE WHEN COALESCE(approval_status, 'approved') = 'pending' THEN 0 ELSE 1 END, id DESC
+    """)
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    pending_count = sum(1 for r in rows if r["approval_status"] == "pending")
+    return {"registrations": rows, "pending_count": pending_count}
+
+@app.post("/api/admin/registrations/{target_user_id}/approve")
+def admin_approve_registration(target_user_id: int, user: dict = Depends(require_admin)):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, username, full_name FROM users WHERE id = ? AND role = 'accountant'", (target_user_id,))
+    u = c.fetchone()
+    if not u:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Потребителят не е намерен.")
+    c.execute("UPDATE users SET approval_status = 'approved' WHERE id = ?", (target_user_id,))
+    conn.commit()
+    conn.close()
+    return {"success": True, "message": f"Профилът на {u['full_name']} ({u['username']}) беше одобрен и активиран!"}
+
+@app.post("/api/admin/registrations/{target_user_id}/reject")
+def admin_reject_registration(target_user_id: int, user: dict = Depends(require_admin)):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, username, full_name FROM users WHERE id = ? AND role = 'accountant'", (target_user_id,))
+    u = c.fetchone()
+    if not u:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Потребителят не е намерен.")
+    c.execute("UPDATE users SET approval_status = 'rejected' WHERE id = ?", (target_user_id,))
+    conn.commit()
+    conn.close()
+    return {"success": True, "message": f"Заявката на {u['full_name']} ({u['username']}) беше отхвърлена."}
 
 # ----------------- Company & Location Endpoints -----------------
 @app.get("/api/companies")
