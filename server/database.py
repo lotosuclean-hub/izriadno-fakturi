@@ -37,7 +37,8 @@ class PGCursorWrapper:
         pg_sql = sql.replace("?", "%s")
         is_insert = pg_sql.lstrip().upper().startswith("INSERT INTO")
         has_returning = "RETURNING" in pg_sql.upper()
-        if is_insert and not has_returning:
+        needs_returning_id = is_insert and not has_returning and "into app_settings" not in pg_sql.lower()
+        if needs_returning_id:
             pg_sql = pg_sql.rstrip().rstrip(";") + " RETURNING id"
 
         if params is not None:
@@ -45,7 +46,7 @@ class PGCursorWrapper:
         else:
             self._cur.execute(pg_sql)
 
-        if is_insert and not has_returning:
+        if needs_returning_id:
             row = self._cur.fetchone()
             self.lastrowid = row["id"] if row and "id" in row else None
         return self
