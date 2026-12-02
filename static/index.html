@@ -243,7 +243,7 @@
             <div class="flex items-center gap-2.5">
               <span class="text-xl">📅</span>
               <div>
-                <p class="text-xs font-semibold text-white">Период: Ноември 2026</p>
+                <p id="mobile-period-label" class="text-xs font-semibold text-white">Период: Декември 2026</p>
                 <p class="text-[10px] text-slate-400">Качени в облака: <strong id="mobile-doc-counter" class="text-emerald-400">-- документа</strong></p>
               </div>
             </div>
@@ -410,6 +410,7 @@
 
             <div class="flex items-center gap-2">
               <select id="acc-month-select" onchange="STATE.month = parseInt(this.value, 10); loadBatchData();" class="flex-1 bg-slate-950 border border-slate-700 text-white text-xs rounded-xl px-2.5 py-1.5 outline-none">
+                <option value="12" selected>Декември 2026 (Текущ)</option>
                 <option value="11">Ноември 2026</option>
                 <option value="10">Октомври 2026</option>
                 <option value="09">Септември 2026</option>
@@ -1533,11 +1534,12 @@
   <!-- JAVASCRIPT LOGIC                           -->
   <!-- ========================================== -->
   <script>
+    const _nowDate = new Date();
     const STATE = {
       companyId: 1,
       locationId: 1,
-      year: 2026,
-      month: 11,
+      year: _nowDate.getFullYear(),
+      month: _nowDate.getMonth() + 1,
       totalDocs: 0,
       documents: []
     };
