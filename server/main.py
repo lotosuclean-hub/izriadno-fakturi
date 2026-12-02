@@ -1840,7 +1840,7 @@ def get_company_invoice_counter(
         )"""
         params.extend([like, like, like, like])
 
-    query += " ORDER BY COALESCE(d.detected_date, d.archived_at) ASC, d.id ASC"
+    query += " ORDER BY COALESCE(d.detected_date, '') ASC, d.id ASC"
     c.execute(query, params)
     rows = [dict(r) for r in c.fetchall()]
     conn.close()
