@@ -568,6 +568,204 @@ def save_as_model_xls(rows, output_path):
     wb.save(output_path)
 
 
+# =========================================================================
+# COMPANY ACCOUNTING MEMORY (Trained from Microinvest 401 & 411 Registers)
+# =========================================================================
+def normalize_partner_key(name: str) -> str:
+    s = (name or "").upper().strip()
+    s = re.sub(r'["„“\'`.,\-–—()]+', " ", s)
+    for legal in (" ЕООД", " ООД", " ЕАД", " АД", " ЕТ", " СД", " КД", " ФОНДАЦИЯ"):
+        s = re.sub(rf"{legal}\b", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def learn_from_microinvest_registers(uic: str, pdf_paths: list, output_json: str = None) -> dict:
+    """
+    Обучава счетоводната памет на фирмата директно от Аналитични регистри (401 Доставчици и 411 Клиенти)
+    от Microinvest Делта Pro:
+      - Точното име на всеки доставчик/клиент в Microinvest
+      - Дебитната/кредитната сметка по обект (напр. 304/1/1 vs 601/2 vs 602/5/2 за Дружба; 304/4 vs 304/3 vs 601/1 vs 602/5/1 за Славянска)
+      - Основанието (стока, консуматив, услуга, ел.енергия, продажба)
+      - Обичайния начин на плащане (cash 509/1 vs bank 503/1 / 503/2)
+    """
+    from collections import Counter, defaultdict
+
+    line_re = re.compile(
+        r"^(\d{10})\s+(\d{2}\.\d{2}\.\d{4})\s+([\d/]+)\s+([\d/]+)\s+(-?[\d\s]+\.\d{2})\s+(.+?)\s+"
+        r"(Ф-ра|КИ|ДИ|БИ|ПКО|РКО|Прот|Мемо)\s+(\d{2}\.\d{2}\.\d{4})\s+(\S+)\s*(.*)$"
+    )
+
+    # Group rows by (file, kontirane_id) so we can pair each 304/601/602/702/703 line with its VAT account (453/1/2 vs 453/1/1)
+    suppliers = defaultdict(lambda: {
+        "official_names": Counter(),
+        "by_vat": defaultdict(Counter),       # vat_acc -> Counter(expense_or_stock_acc)
+        "all_accounts": Counter(),
+        "reasons": Counter(),
+        "payments": Counter(),                # 'cash' | 'bank'
+    })
+    clients = defaultdict(lambda: {
+        "official_names": Counter(),
+        "by_vat": defaultdict(Counter),
+        "all_accounts": Counter(),
+        "reasons": Counter(),
+        "payments": Counter(),
+    })
+
+    for pdf_path in pdf_paths:
+        if not os.path.exists(pdf_path):
+            continue
+        entries = defaultdict(list)
+        with pdfplumber.open(pdf_path) as pdf:
+            for page in pdf.pages:
+                txt = page.extract_text() or ""
+                for line in txt.splitlines():
+                    m = line_re.match(line.strip())
+                    if not m:
+                        continue
+                    kont_id, dt_str, dt_acc, cr_acc, amt_s, partner, dtype, doc_dt, doc_num, reason = m.groups()
+                    entries[kont_id].append({
+                        "dt": dt_acc.strip(),
+                        "cr": cr_acc.strip(),
+                        "partner": partner.strip(),
+                        "dtype": dtype.strip(),
+                        "doc_num": doc_num.strip(),
+                        "reason": reason.strip(),
+                    })
+
+        for kont_id, rows in entries.items():
+            # Identify VAT subaccount in this kontirane (e.g. 453/1/2, 453/1/1, 453/2/2, 453/2/1)
+            vat_acc = None
+            for r in rows:
+                if r["dt"].startswith("453/"):
+                    vat_acc = r["dt"]
+                    break
+                if r["cr"].startswith("453/"):
+                    vat_acc = r["cr"]
+                    break
+
+            for r in rows:
+                pkey = normalize_partner_key(r["partner"])
+                if not pkey:
+                    continue
+                dt, cr = r["dt"], r["cr"]
+
+                # --- Purchases (401) ---
+                if cr == "401" and not dt.startswith("453") and not dt.startswith("50"):
+                    rec = suppliers[pkey]
+                    rec["official_names"][r["partner"]] += 1
+                    rec["all_accounts"][dt] += 1
+                    if vat_acc:
+                        rec["by_vat"][vat_acc][dt] += 1
+                    if r["reason"]:
+                        rec["reasons"][r["reason"]] += 1
+                elif dt == "401" and cr.startswith("509"):
+                    suppliers[pkey]["payments"]["cash"] += 1
+                    suppliers[pkey]["official_names"][r["partner"]] += 1
+                elif dt == "401" and cr.startswith("503"):
+                    suppliers[pkey]["payments"]["bank"] += 1
+                    suppliers[pkey]["official_names"][r["partner"]] += 1
+
+                # --- Sales (411) ---
+                if dt == "411" and not cr.startswith("453") and not cr.startswith("50"):
+                    rec = clients[pkey]
+                    rec["official_names"][r["partner"]] += 1
+                    rec["all_accounts"][cr] += 1
+                    if vat_acc:
+                        rec["by_vat"][vat_acc][cr] += 1
+                    if r["reason"]:
+                        rec["reasons"][r["reason"]] += 1
+                elif cr == "411" and dt.startswith("509"):
+                    clients[pkey]["payments"]["cash"] += 1
+                    clients[pkey]["official_names"][r["partner"]] += 1
+                elif cr == "411" and dt.startswith("503"):
+                    clients[pkey]["payments"]["bank"] += 1
+                    clients[pkey]["official_names"][r["partner"]] += 1
+
+    def _serialize(bucket):
+        out = {}
+        for pkey, rec in sorted(bucket.items()):
+            if not rec["official_names"]:
+                continue
+            official_name = rec["official_names"].most_common(1)[0][0]
+            default_acc = rec["all_accounts"].most_common(1)[0][0] if rec["all_accounts"] else None
+            by_vat_clean = {v: cnt.most_common(1)[0][0] for v, cnt in rec["by_vat"].items() if cnt}
+            default_reason = rec["reasons"].most_common(1)[0][0] if rec["reasons"] else ""
+            default_payment = rec["payments"].most_common(1)[0][0] if rec["payments"] else "unknown"
+            out[pkey] = {
+                "official_name": official_name,
+                "default_account": default_acc,
+                "account_by_vat": by_vat_clean,
+                "default_reason": default_reason,
+                "default_payment": default_payment,
+                "seen_count": sum(rec["all_accounts"].values()) or sum(rec["payments"].values()),
+            }
+        return out
+
+    memory = {
+        "uic": str(uic),
+        "trained_from": [os.path.basename(p) for p in pdf_paths if os.path.exists(p)],
+        "suppliers": _serialize(suppliers),
+        "clients": _serialize(clients),
+    }
+
+    if output_json is None:
+        cfg_dir = os.path.join(BASE_DIR, "config")
+        os.makedirs(cfg_dir, exist_ok=True)
+        output_json = os.path.join(cfg_dir, f"memory_{uic}.json")
+    with open(output_json, "w", encoding="utf-8") as f:
+        json.dump(memory, f, ensure_ascii=False, indent=2)
+
+    return memory
+
+
+def load_company_memory(uic: str) -> dict:
+    path = os.path.join(BASE_DIR, "config", f"memory_{uic}.json")
+    if not os.path.exists(path):
+        return {"uic": str(uic), "suppliers": {}, "clients": {}}
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def resolve_partner_accounting(
+    memory: dict,
+    partner_name: str,
+    vat_account: str = "453/1/2",
+    fallback_account: str = "304/1/1",
+    side: str = "purchase",
+) -> dict:
+    """
+    Връща научената сметка, точното име в Microinvest и основанието за даден партньор и обект (по ДДС сметка).
+    """
+    pkey = normalize_partner_key(partner_name)
+    bucket = memory.get("clients" if side == "sale" else "suppliers", {})
+    rec = bucket.get(pkey)
+    if not rec and pkey:
+        # Substring fallback match (e.g. "СИМИТ 2013" vs "СИМИТ 2013")
+        for k, v in bucket.items():
+            if len(k) >= 5 and (k in pkey or pkey in k):
+                rec = v
+                break
+
+    if not rec:
+        return {
+            "matched": False,
+            "official_name": partner_name,
+            "account": fallback_account,
+            "reason": "продажба" if side == "sale" else "стока",
+            "expected_payment": "unknown",
+        }
+
+    acc = rec.get("account_by_vat", {}).get(vat_account) or rec.get("default_account") or fallback_account
+    return {
+        "matched": True,
+        "official_name": rec.get("official_name") or partner_name,
+        "account": acc,
+        "reason": rec.get("default_reason") or ("продажба" if side == "sale" else "стока"),
+        "expected_payment": rec.get("default_payment", "unknown"),
+    }
+
+
 def main():
     config = load_config()
     print(f"Заредена конфигурация за: {config.get('firma', {}).get('ime')}")
