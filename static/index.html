@@ -343,75 +343,108 @@
         <div id="acc-late-alerts-list" class="space-y-2"></div>
       </div>
       
-      <!-- Top Bar: Company Selector & Settings -->
-      <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 flex flex-wrap items-center justify-between gap-4 shadow-xl">
-        <div class="flex items-center gap-3.5 min-w-0">
-          <div class="w-12 h-12 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl font-bold shrink-0">
-            🏢
+      <!-- BLOCK 1: Company & Objects Card -->
+      <div class="bg-slate-900/90 rounded-2xl border border-indigo-500/30 shadow-xl overflow-hidden">
+        <div class="px-5 py-2.5 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+            <span>🏢</span> Избрана фирма и обекти
+          </span>
+          <span class="text-[10px] text-slate-500">Сметкоплан • Обекти • Настройки</span>
+        </div>
+        <div class="p-5 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5 min-w-0">
+            <div class="w-12 h-12 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl font-bold shrink-0">
+              🏢
+            </div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="acc-company-select" onchange="selectCompany(this.value)" class="bg-slate-950 border border-slate-700 hover:border-indigo-500 focus:border-indigo-500 text-white text-sm md:text-base font-bold rounded-xl px-3 py-1.5 outline-none transition-colors max-w-[260px] truncate cursor-pointer">
+                  <option value="1">ЛОТОС Ю ЕООД</option>
+                </select>
+                <span id="acc-portal-comp-uic" class="text-xs bg-slate-800 text-slate-300 px-2.5 py-1 rounded-full font-mono border border-slate-700">ЕИК 131333961</span>
+                <button id="acc-portal-coa-badge" onclick="openEditCompanyModal()" class="text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-2.5 py-1 rounded-full font-semibold flex items-center gap-1 transition-colors" title="Качи или прегледай сметкоплана на фирмата">
+                  <span>⚠️</span> Качи сметкоплан
+                </button>
+                <button onclick="openEditCompanyModal()" class="text-xs text-indigo-300 hover:text-white bg-indigo-950/60 hover:bg-indigo-600/40 border border-indigo-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Редактирай данните на избраната фирма">
+                  <span>✏️</span> Редактирай
+                </button>
+                <button onclick="promptAddNewCompany()" class="text-xs text-emerald-300 hover:text-white bg-emerald-950/50 hover:bg-emerald-600/40 border border-emerald-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Добави нова клиентска фирма">
+                  <span>➕</span> Нова фирма
+                </button>
+                <input type="file" id="acc-import-excel-input" accept=".xls,.xlsx,.csv" class="hidden" onchange="handleImportCompaniesExcel(this)">
+                <button onclick="document.getElementById('acc-import-excel-input').click()" class="text-xs text-amber-300 hover:text-white bg-amber-950/50 hover:bg-amber-600/40 border border-amber-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Импортирай фирми от Excel (Microinvest Партньори .xls / .xlsx)">
+                  <span>📥</span> Импорт от Excel
+                </button>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">МОЛ: <span id="acc-portal-comp-mol" class="text-slate-300">Юлия Станева</span> • IBAN: <span id="acc-portal-comp-iban" class="font-mono text-slate-300">BG62STSA...</span></p>
+            </div>
           </div>
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
-              <select id="acc-company-select" onchange="selectCompany(this.value)" class="bg-slate-950 border border-slate-700 hover:border-indigo-500 focus:border-indigo-500 text-white text-sm md:text-base font-bold rounded-xl px-3 py-1.5 outline-none transition-colors max-w-[260px] truncate cursor-pointer">
-                <option value="1">ЛОТОС Ю ЕООД</option>
-              </select>
-              <span id="acc-portal-comp-uic" class="text-xs bg-slate-800 text-slate-300 px-2.5 py-1 rounded-full font-mono border border-slate-700">ЕИК 131333961</span>
-              <button id="acc-portal-coa-badge" onclick="openEditCompanyModal()" class="text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-2.5 py-1 rounded-full font-semibold flex items-center gap-1 transition-colors" title="Качи или прегледай сметкоплана на фирмата">
-                <span>⚠️</span> Качи сметкоплан
+
+          <!-- Object Selector Tabs & Quick Add -->
+          <div class="flex items-center gap-2">
+            <div id="acc-objects-nav" class="flex items-center gap-2 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-xs">
+              <button class="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold shadow">
+                Обект 1 (Дружба - 3041)
               </button>
-              <button onclick="openEditCompanyModal()" class="text-xs text-indigo-300 hover:text-white bg-indigo-950/60 hover:bg-indigo-600/40 border border-indigo-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Редактирай данните на избраната фирма">
-                <span>✏️</span> Редактирай
-              </button>
-              <button onclick="promptAddNewCompany()" class="text-xs text-emerald-300 hover:text-white bg-emerald-950/50 hover:bg-emerald-600/40 border border-emerald-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Добави нова клиентска фирма">
-                <span>➕</span> Нова фирма
-              </button>
-              <input type="file" id="acc-import-excel-input" accept=".xls,.xlsx,.csv" class="hidden" onchange="handleImportCompaniesExcel(this)">
-              <button onclick="document.getElementById('acc-import-excel-input').click()" class="text-xs text-amber-300 hover:text-white bg-amber-950/50 hover:bg-amber-600/40 border border-amber-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Импортирай фирми от Excel (Microinvest Партньори .xls / .xlsx)">
-                <span>📥</span> Импорт от Excel
+              <button class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-white">
+                Обект 2 (Център - 3042)
               </button>
             </div>
-            <p class="text-xs text-slate-400 mt-1">МОЛ: <span id="acc-portal-comp-mol" class="text-slate-300">Юлия Станева</span> • IBAN: <span id="acc-portal-comp-iban" class="font-mono text-slate-300">BG62STSA...</span></p>
-          </div>
-        </div>
-
-        <!-- Object Selector Tabs & Quick Add -->
-        <div class="flex items-center gap-2">
-          <div id="acc-objects-nav" class="flex items-center gap-2 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-xs">
-            <button class="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold shadow">
-              Обект 1 (Дружба - 3041)
-            </button>
-            <button class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-white">
-              Обект 2 (Център - 3042)
+            <button onclick="openEditCompanyModal(true)" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors" title="Настройки на сметкоплан и обекти">
+              <span>⚙️</span> Обекти
             </button>
           </div>
-          <button onclick="openEditCompanyModal(true)" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors" title="Настройки на сметкоплан и обекти">
-            <span>⚙️</span> Обекти
-          </button>
         </div>
       </div>
 
-      <!-- Accountant Section Switcher: Workspace vs Digital Archive vs Supplier Counter -->
-      <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 p-2 rounded-2xl border border-slate-800">
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="acc-tab-btn-workspace" onclick="switchAccountantTab('workspace')" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all">
-            <span>📥</span> Работен панел
-          </button>
-          <button id="acc-tab-btn-archive" onclick="switchAccountantTab('archive')" class="px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all">
-            <span>🗄️</span> Дигитален Архив
-            <span id="acc-archive-badge" class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">0</span>
-          </button>
-          <button id="acc-tab-btn-counter" onclick="switchAccountantTab('counter')" class="px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all">
-            <span>📊</span> Брояч / Сверка
-            <span id="acc-counter-badge" class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[10px]">0</span>
-          </button>
-        </div>
-        <span class="text-[11px] text-slate-400 px-2 hidden lg:inline">Бърза сверка с хартиените фактури по доставчик и номер</span>
+      <!-- BLOCK 2: 3 Section Navigation Cards (Same Block Style as Ready Export Cards) -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <button id="acc-tab-btn-workspace" type="button" onclick="switchAccountantTab('workspace')" class="bg-indigo-600/20 border-2 border-indigo-500 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-10 h-10 rounded-xl bg-indigo-600/30 border border-indigo-400/40 flex items-center justify-center text-xl shrink-0">📥</span>
+            <div class="min-w-0">
+              <h3 class="text-sm font-bold text-white truncate">Работен панел</h3>
+              <p class="text-[11px] text-slate-300 truncate">Нови снимки и готови файлове</p>
+            </div>
+          </div>
+          <span class="text-xs font-bold text-indigo-300 shrink-0">Активен</span>
+        </button>
+
+        <button id="acc-tab-btn-archive" type="button" onclick="switchAccountantTab('archive')" class="bg-slate-900/90 border border-slate-800 hover:border-emerald-500/50 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:bg-slate-800/80 active:scale-[0.99] cursor-pointer">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-xl shrink-0">🗄️</span>
+            <div class="min-w-0">
+              <h3 class="text-sm font-bold text-white truncate">Дигитален Архив</h3>
+              <p class="text-[11px] text-slate-400 truncate">Подпапки по месец и доставчик</p>
+            </div>
+          </div>
+          <span id="acc-archive-badge" class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-xs font-bold shrink-0">0</span>
+        </button>
+
+        <button id="acc-tab-btn-counter" type="button" onclick="switchAccountantTab('counter')" class="bg-slate-900/90 border border-slate-800 hover:border-amber-500/50 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:bg-slate-800/80 active:scale-[0.99] cursor-pointer">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-xl shrink-0">✅</span>
+            <div class="min-w-0">
+              <h3 class="text-sm font-bold text-white truncate">Сверка на фактури</h3>
+              <p class="text-[11px] text-slate-400 truncate">Опис по доставчици и хартиена папка</p>
+            </div>
+          </div>
+          <span id="acc-counter-badge" class="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-xs font-bold shrink-0">0</span>
+        </button>
       </div>
 
       <!-- TAB 1: WORKSPACE (Incoming Folder + Ready Exports + History) -->
       <div id="acc-tab-workspace" class="space-y-6">
 
-      <!-- Single Stylish Folder: Качени фактури за месеца -->
-      <div class="bg-slate-900/90 border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
+      <!-- BLOCK 3: Incoming Folder Card (Качени фактури за месеца) -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+        <div class="px-5 py-2.5 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+            <span>📁</span> Входяща папка за нови документи
+          </span>
+          <span class="text-[10px] text-slate-500">Заснети от обекта или прикачени от Вас</span>
+        </div>
+        <div class="p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <!-- Folder Title & Period -->
           <div class="flex items-center gap-3">
@@ -476,9 +509,10 @@
             <p class="text-xs text-slate-500 py-2 text-center">Все още няма качени файлове за този месец.</p>
           </div>
         </div>
+        </div>
       </div>
 
-      <!-- Section: Ready Export Files for Microinvest (3 Separate Cards + Auto-Clear into History) -->
+      <!-- Section: Ready Export Files for Microinvest -->
       <div class="pt-2 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
@@ -666,11 +700,11 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3">
               <div class="w-11 h-11 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center text-2xl shadow-inner">
-                📊
+                ✅
               </div>
               <div>
-                <h3 class="text-base font-bold text-white">Брояч на обработените фактури по доставчик</h3>
-                <p class="text-xs text-slate-400">Сверете броя на хартиените фактури със системата и открийте за секунди ако някоя не е заснета.</p>
+                <h3 class="text-base font-bold text-white">Сверка на фактури по доставчик</h3>
+                <p class="text-xs text-slate-400">Контролен опис за сверка с хартиената папка — открийте за секунди ако някоя фактура не е заснета.</p>
               </div>
             </div>
             <button onclick="copyCounterSummaryText()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors">
@@ -1756,16 +1790,22 @@
 
       if (user.role === 'admin') {
         document.getElementById('view-admin').classList.remove('hidden');
-        openAdminHomePage();
+        replaceAppHistory({ view: 'admin', page: 'home' }, '#admin');
+        pushAppHistory({ view: 'admin', page: 'home' }, '#admin');
+        openAdminHomePage(true);
         loadAdminPackages();
         loadAdminRegistrations();
         loadAdminBilling();
       } else if (user.role === 'accountant') {
         document.getElementById('view-accountant').classList.remove('hidden');
+        replaceAppHistory({ view: 'accountant', tab: 'workspace' }, '#workspace');
+        pushAppHistory({ view: 'accountant', tab: 'workspace' }, '#workspace');
         if (user.company_id) STATE.companyId = user.company_id;
         loadAccountantCompanies();
       } else if (user.role === 'employee') {
         document.getElementById('view-mobile').classList.remove('hidden');
+        replaceAppHistory({ view: 'employee' }, '#camera');
+        pushAppHistory({ view: 'employee' }, '#camera');
         if (user.company_id) STATE.companyId = user.company_id;
         if (user.location_id) STATE.locationId = user.location_id;
         unlockMobileScreen(user.location_name || user.username, user.company_name || 'ЛОТОС Ю ЕООД');
@@ -2030,26 +2070,105 @@
     let adminAllPackagesCache = [];
     let selectedAdminAccountantId = null;
 
-    function openAdminHomePage() {
+    // =========================================================
+    // BROWSER BACK BUTTON (History API) — Never eject to Chrome!
+    // =========================================================
+    let _isHandlingPopState = false;
+
+    function pushAppHistory(stateObj, hashStr) {
+      if (_isHandlingPopState) return;
+      try {
+        history.pushState(stateObj, '', hashStr || '');
+      } catch (e) {}
+    }
+
+    function replaceAppHistory(stateObj, hashStr) {
+      try {
+        history.replaceState(stateObj, '', hashStr || '');
+      } catch (e) {}
+    }
+
+    window.addEventListener('popstate', (event) => {
+      // 1. If any lightbox/modal is open, close it first instead of leaving page
+      const openModals = [
+        { id: 'modal-mobile-live-camera', fn: () => closeMobileLiveCamera() },
+        { id: 'modal-view-document', fn: () => closeDocPreviewDirect() },
+        { id: 'modal-user-profile', fn: () => closeUserProfileModal() },
+        { id: 'modal-edit-company', fn: () => closeEditCompanyModal() },
+        { id: 'modal-accountant-camera', fn: () => closeDesktopCameraModal() },
+        { id: 'modal-login', fn: () => closeLoginModal() },
+        { id: 'modal-register', fn: () => closeRegisterModal() },
+      ];
+      for (const m of openModals) {
+        const el = document.getElementById(m.id);
+        if (el && !el.classList.contains('hidden')) {
+          m.fn();
+          // Re-push current state so Back stays inside app
+          if (currentUser) {
+            pushAppHistory({ view: currentUser.role, tab: accountantActiveTab }, window.location.hash || '#app');
+          }
+          return;
+        }
+      }
+
+      const st = event.state;
+      _isHandlingPopState = true;
+      try {
+        if (currentUser && currentUser.role === 'accountant') {
+          if (st && st.view === 'accountant' && st.tab) {
+            switchAccountantTab(st.tab, true);
+          } else if (accountantActiveTab !== 'workspace') {
+            switchAccountantTab('workspace', true);
+            pushAppHistory({ view: 'accountant', tab: 'workspace' }, '#workspace');
+          } else {
+            // Stay inside app on repeated Back press
+            pushAppHistory({ view: 'accountant', tab: 'workspace' }, '#workspace');
+          }
+        } else if (currentUser && currentUser.role === 'admin') {
+          if (st && st.view === 'admin') {
+            if (st.page === 'detail' && st.accId !== undefined) {
+              openAdminAccountantDetail(st.accId, true);
+            } else if (st.page === 'accountants') {
+              openAdminAccountantsPage(true);
+            } else {
+              openAdminHomePage(true);
+            }
+          } else {
+            openAdminHomePage(true);
+            pushAppHistory({ view: 'admin', page: 'home' }, '#admin');
+          }
+        } else if (currentUser && currentUser.role === 'employee') {
+          // Keep employee on camera screen instead of exiting browser
+          pushAppHistory({ view: 'employee' }, '#camera');
+        }
+      } finally {
+        _isHandlingPopState = false;
+      }
+    });
+
+    function openAdminHomePage(fromPop = false) {
       document.getElementById('admin-page-home')?.classList.remove('hidden');
       document.getElementById('admin-page-accountants')?.classList.add('hidden');
       document.getElementById('admin-page-accountant-detail')?.classList.add('hidden');
+      if (!fromPop) pushAppHistory({ view: 'admin', page: 'home' }, '#admin');
     }
 
-    function openAdminAccountantsPage() {
+    function openAdminAccountantsPage(fromPop = false) {
       document.getElementById('admin-page-home')?.classList.add('hidden');
       document.getElementById('admin-page-accountants')?.classList.remove('hidden');
       document.getElementById('admin-page-accountant-detail')?.classList.add('hidden');
       renderAdminAccountantsDirectory();
+      if (!fromPop) pushAppHistory({ view: 'admin', page: 'accountants' }, '#admin-accountants');
     }
 
-    function openAdminAccountantDetail(accountantId) {
+    function openAdminAccountantDetail(accountantId, fromPop = false) {
       selectedAdminAccountantId = accountantId;
       document.getElementById('admin-page-home')?.classList.add('hidden');
       document.getElementById('admin-page-accountants')?.classList.add('hidden');
       document.getElementById('admin-page-accountant-detail')?.classList.remove('hidden');
       renderSelectedAccountantDetail();
       renderAdminPackagesForSelectedAccountant();
+      if (!fromPop) pushAppHistory({ view: 'admin', page: 'detail', accId: accountantId }, `#admin-acc-${accountantId}`);
     }
 
     function syncDetailBillingPeriod(val) {
@@ -2998,7 +3117,7 @@
     let archiveDocsCache = [];
     let archiveSearchTimer = null;
 
-    function switchAccountantTab(tab) {
+    function switchAccountantTab(tab, fromPop = false) {
       accountantActiveTab = tab;
       const ws = document.getElementById('acc-tab-workspace');
       const ar = document.getElementById('acc-tab-archive');
@@ -3008,27 +3127,31 @@
       const btnCn = document.getElementById('acc-tab-btn-counter');
       if (!ws || !ar || !btnWs || !btnAr) return;
 
-      const inactiveCls = 'px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-semibold flex items-center gap-2 transition-all';
+      const baseInactive = 'bg-slate-900/90 border border-slate-800 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:bg-slate-800/80 active:scale-[0.99] cursor-pointer';
       ws.classList.add('hidden');
       ar.classList.add('hidden');
       if (cn) cn.classList.add('hidden');
-      btnWs.className = inactiveCls;
-      btnAr.className = inactiveCls;
-      if (btnCn) btnCn.className = inactiveCls;
+      btnWs.className = `${baseInactive} hover:border-indigo-500/50`;
+      btnAr.className = `${baseInactive} hover:border-emerald-500/50`;
+      if (btnCn) btnCn.className = `${baseInactive} hover:border-amber-500/50`;
 
       if (tab === 'archive') {
         ar.classList.remove('hidden');
-        btnAr.className = 'px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all';
+        btnAr.className = 'bg-emerald-600/20 border-2 border-emerald-500 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer';
         populateArchiveLocationFilter();
         loadCompanyArchive();
       } else if (tab === 'counter' && cn && btnCn) {
         cn.classList.remove('hidden');
-        btnCn.className = 'px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all';
+        btnCn.className = 'bg-amber-600/20 border-2 border-amber-500 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer';
         populateCounterLocationFilter();
         loadCompanyCounter();
       } else {
         ws.classList.remove('hidden');
-        btnWs.className = 'px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold shadow flex items-center gap-2 transition-all';
+        btnWs.className = 'bg-indigo-600/20 border-2 border-indigo-500 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer';
+      }
+
+      if (!fromPop) {
+        pushAppHistory({ view: 'accountant', tab }, `#${tab}`);
       }
     }
 
