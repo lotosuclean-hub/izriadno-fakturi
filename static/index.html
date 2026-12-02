@@ -343,174 +343,169 @@
         <div id="acc-late-alerts-list" class="space-y-2"></div>
       </div>
       
-      <!-- BLOCK 1: Company & Objects Card -->
-      <div class="bg-slate-900/90 rounded-2xl border border-indigo-500/30 shadow-xl overflow-hidden">
-        <div class="px-5 py-2.5 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
-            <span>🏢</span> Избрана фирма и обекти
-          </span>
-          <span class="text-[10px] text-slate-500">Сметкоплан • Обекти • Настройки</span>
-        </div>
-        <div class="p-5 flex flex-wrap items-center justify-between gap-4">
-          <div class="flex items-center gap-3.5 min-w-0">
-            <div class="w-12 h-12 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl font-bold shrink-0">
-              🏢
-            </div>
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2">
-                <select id="acc-company-select" onchange="selectCompany(this.value)" class="bg-slate-950 border border-slate-700 hover:border-indigo-500 focus:border-indigo-500 text-white text-sm md:text-base font-bold rounded-xl px-3 py-1.5 outline-none transition-colors max-w-[260px] truncate cursor-pointer">
-                  <option value="1">ЛОТОС Ю ЕООД</option>
-                </select>
-                <span id="acc-portal-comp-uic" class="text-xs bg-slate-800 text-slate-300 px-2.5 py-1 rounded-full font-mono border border-slate-700">ЕИК 131333961</span>
-                <button id="acc-portal-coa-badge" onclick="openEditCompanyModal()" class="text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-2.5 py-1 rounded-full font-semibold flex items-center gap-1 transition-colors" title="Качи или прегледай сметкоплана на фирмата">
-                  <span>⚠️</span> Качи сметкоплан
-                </button>
-                <button onclick="openEditCompanyModal()" class="text-xs text-indigo-300 hover:text-white bg-indigo-950/60 hover:bg-indigo-600/40 border border-indigo-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Редактирай данните на избраната фирма">
-                  <span>✏️</span> Редактирай
-                </button>
-                <button onclick="promptAddNewCompany()" class="text-xs text-emerald-300 hover:text-white bg-emerald-950/50 hover:bg-emerald-600/40 border border-emerald-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Добави нова клиентска фирма">
-                  <span>➕</span> Нова фирма
-                </button>
-                <input type="file" id="acc-import-excel-input" accept=".xls,.xlsx,.csv" class="hidden" onchange="handleImportCompaniesExcel(this)">
-                <button onclick="document.getElementById('acc-import-excel-input').click()" class="text-xs text-amber-300 hover:text-white bg-amber-950/50 hover:bg-amber-600/40 border border-amber-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors font-medium" title="Импортирай фирми от Excel (Microinvest Партньори .xls / .xlsx)">
-                  <span>📥</span> Импорт от Excel
-                </button>
-              </div>
-              <p class="text-xs text-slate-400 mt-1">МОЛ: <span id="acc-portal-comp-mol" class="text-slate-300">Юлия Станева</span> • IBAN: <span id="acc-portal-comp-iban" class="font-mono text-slate-300">BG62STSA...</span></p>
-            </div>
-          </div>
+      <!-- TOP 4-COLUMN SYMMETRIC CARD GRID (Matches the 4 Ready Export Cards below 1:1!) -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
 
-          <!-- Object Selector Tabs & Quick Add -->
-          <div class="flex items-center gap-2">
-            <div id="acc-objects-nav" class="flex items-center gap-2 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-xs">
-              <button class="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold shadow">
-                Обект 1 (Дружба - 3041)
-              </button>
-              <button class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-white">
-                Обект 2 (Център - 3042)
-              </button>
-            </div>
-            <button onclick="openEditCompanyModal(true)" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors" title="Настройки на сметкоплан и обекти">
-              <span>⚙️</span> Обекти
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- BLOCK 2: 3 Section Navigation Cards (Same Block Style as Ready Export Cards) -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <button id="acc-tab-btn-workspace" type="button" onclick="switchAccountantTab('workspace')" class="bg-indigo-600/20 border-2 border-indigo-500 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer">
-          <div class="flex items-center gap-3 min-w-0">
-            <span class="w-10 h-10 rounded-xl bg-indigo-600/30 border border-indigo-400/40 flex items-center justify-center text-xl shrink-0">📥</span>
-            <div class="min-w-0">
-              <h3 class="text-sm font-bold text-white truncate">Работен панел</h3>
-              <p class="text-[11px] text-slate-300 truncate">Нови снимки и готови файлове</p>
-            </div>
-          </div>
-          <span class="text-xs font-bold text-indigo-300 shrink-0">Активен</span>
-        </button>
-
-        <button id="acc-tab-btn-archive" type="button" onclick="switchAccountantTab('archive')" class="bg-slate-900/90 border border-slate-800 hover:border-emerald-500/50 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:bg-slate-800/80 active:scale-[0.99] cursor-pointer">
-          <div class="flex items-center gap-3 min-w-0">
-            <span class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-xl shrink-0">🗄️</span>
-            <div class="min-w-0">
-              <h3 class="text-sm font-bold text-white truncate">Дигитален Архив</h3>
-              <p class="text-[11px] text-slate-400 truncate">Подпапки по месец и доставчик</p>
-            </div>
-          </div>
-          <span id="acc-archive-badge" class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-xs font-bold shrink-0">0</span>
-        </button>
-
-        <button id="acc-tab-btn-counter" type="button" onclick="switchAccountantTab('counter')" class="bg-slate-900/90 border border-slate-800 hover:border-amber-500/50 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:bg-slate-800/80 active:scale-[0.99] cursor-pointer">
-          <div class="flex items-center gap-3 min-w-0">
-            <span class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-xl shrink-0">✅</span>
-            <div class="min-w-0">
-              <h3 class="text-sm font-bold text-white truncate">Сверка на фактури</h3>
-              <p class="text-[11px] text-slate-400 truncate">Опис по доставчици и хартиена папка</p>
-            </div>
-          </div>
-          <span id="acc-counter-badge" class="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-xs font-bold shrink-0">0</span>
-        </button>
-      </div>
-
-      <!-- TAB 1: WORKSPACE (Incoming Folder + Ready Exports + History) -->
-      <div id="acc-tab-workspace" class="space-y-6">
-
-      <!-- BLOCK 3: Incoming Folder Card (Качени фактури за месеца) -->
-      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
-        <div class="px-5 py-2.5 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-            <span>📁</span> Входяща папка за нови документи
-          </span>
-          <span class="text-[10px] text-slate-500">Заснети от обекта или прикачени от Вас</span>
-        </div>
-        <div class="p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-4">
-          <!-- Folder Title & Period -->
-          <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-2xl shadow-inner cursor-pointer" onclick="toggleAccFolder()">
-              📁
-            </div>
-            <div>
+        <!-- TOP CARD 1: Фирма и Обекти -->
+        <div class="bg-slate-900/90 p-5 rounded-2xl border border-indigo-500/35 shadow-xl flex flex-col justify-between gap-3">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
-                <h3 class="text-base font-bold text-white cursor-pointer hover:text-indigo-300 transition-colors" onclick="toggleAccFolder()">Качени фактури за месеца</h3>
-                <span id="acc-files-badge" class="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2.5 py-0.5 rounded-full font-semibold cursor-pointer" onclick="toggleAccFolder()">
-                  0 документа
-                </span>
-                <button onclick="toggleAccFolder()" id="acc-folder-toggle-btn" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer">
-                  <span id="acc-folder-action">Отвори папката</span> <span id="acc-folder-arrow">▾</span>
-                </button>
+                <span class="text-2xl">🏢</span>
+                <div>
+                  <h3 class="font-bold text-sm text-white leading-tight">Фирма и обекти</h3>
+                  <p id="acc-portal-comp-uic" class="text-[10px] font-mono text-slate-400">ЕИК 131333961</p>
+                </div>
               </div>
-              <div class="flex items-center gap-2 mt-0.5">
-                <span class="text-xs text-slate-400">Период:</span>
-                <select id="acc-month-select" onchange="STATE.month = parseInt(this.value, 10); loadBatchData();" class="bg-slate-950 border border-slate-700 text-white text-xs rounded-lg px-2.5 py-1 outline-none">
-                  <option value="11">Ноември 2026 (Текущ)</option>
-                  <option value="10">Октомври 2026</option>
-                  <option value="09">Септември 2026</option>
-                </select>
-              </div>
+              <button id="acc-portal-coa-badge" onclick="openEditCompanyModal()" class="text-[10px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-semibold transition-colors shrink-0" title="Сметкоплан на фирмата">
+                ⚠️ Сметкоплан
+              </button>
+            </div>
+
+            <select id="acc-company-select" onchange="selectCompany(this.value)" class="w-full bg-slate-950 border border-slate-700 hover:border-indigo-500 focus:border-indigo-500 text-white text-xs font-bold rounded-xl px-2.5 py-2 outline-none transition-colors cursor-pointer">
+              <option value="1">ЛОТОС Ю ЕООД</option>
+            </select>
+
+            <p class="text-[10px] text-slate-400 truncate" title="МОЛ и IBAN">
+              МОЛ: <span id="acc-portal-comp-mol" class="text-slate-300">Юлия Станева</span> • <span id="acc-portal-comp-iban" class="font-mono text-slate-400">BG62STSA...</span>
+            </p>
+
+            <!-- Objects Pills -->
+            <div id="acc-objects-nav" class="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-[11px]">
+              <button class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold shadow">Обект 1</button>
+              <button class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white">Обект 2</button>
             </div>
           </div>
 
-          <!-- Clean Action Buttons for Accountant -->
-          <div class="flex items-center gap-2.5">
-            <input type="file" id="acc-native-camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleNativeUpload(this, 'accountant')">
-            <input type="file" id="acc-file-input" class="hidden" multiple onchange="handleMultiFileUpload(this, 'accountant')" />
-
-            <button onclick="openDesktopCameraModal()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-md transition-all flex items-center gap-2 active:scale-95">
-              <span>📷</span> Заснеми
+          <!-- Compact Company Actions -->
+          <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800/80 text-[11px]">
+            <button onclick="openEditCompanyModal()" class="py-1.5 px-2 rounded-lg bg-indigo-950/60 hover:bg-indigo-600/40 text-indigo-300 hover:text-white border border-indigo-500/30 font-semibold transition-colors" title="Редактирай фирма и обекти">
+              ✏️ Ред.
             </button>
-            <button onclick="document.getElementById('acc-file-input').click()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs transition-all flex items-center gap-2 active:scale-95">
-              <span>📁</span> Прикачи
+            <button onclick="promptAddNewCompany()" class="py-1.5 px-2 rounded-lg bg-emerald-950/50 hover:bg-emerald-600/40 text-emerald-300 hover:text-white border border-emerald-500/30 font-semibold transition-colors" title="Добави нова клиентска фирма">
+              ➕ Нова
             </button>
-
-            <button id="btn-submit-batch" onclick="submitBatchForProcessing()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-xs shadow-lg hover:brightness-110 active:scale-95 transition-all flex items-center gap-2 ml-1">
-              <span>🚀</span> Изпрати за обработка
+            <input type="file" id="acc-import-excel-input" accept=".xls,.xlsx,.csv" class="hidden" onchange="handleImportCompaniesExcel(this)">
+            <button onclick="document.getElementById('acc-import-excel-input').click()" class="py-1.5 px-2 rounded-lg bg-amber-950/50 hover:bg-amber-600/40 text-amber-300 hover:text-white border border-amber-500/30 font-semibold transition-colors" title="Импорт фирми от Excel">
+              📥 Excel
             </button>
           </div>
         </div>
 
-        <!-- Subtle Feedback Toast -->
-        <div id="acc-upload-alert" class="hidden bg-emerald-950/60 border border-emerald-500/40 p-2.5 rounded-xl flex items-center justify-between text-xs text-emerald-300">
-          <div class="flex items-center gap-2">
-            <span>✓</span>
-            <span id="acc-alert-msg">Фактурата е добавена успешно в папката за месеца.</span>
+        <!-- TOP CARD 2: Входяща папка (Качени фактури за месеца) -->
+        <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-xl flex flex-col justify-between gap-3">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 cursor-pointer" onclick="toggleAccFolder()">
+                <span class="text-2xl">📁</span>
+                <div>
+                  <h3 class="font-bold text-sm text-white leading-tight hover:text-indigo-300">Качени фактури</h3>
+                  <p class="text-[10px] text-slate-400">Входяща папка за месеца</p>
+                </div>
+              </div>
+              <span id="acc-files-badge" class="text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full font-bold shrink-0 cursor-pointer" onclick="toggleAccFolder()">
+                0 нови
+              </span>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <select id="acc-month-select" onchange="STATE.month = parseInt(this.value, 10); loadBatchData();" class="flex-1 bg-slate-950 border border-slate-700 text-white text-xs rounded-xl px-2.5 py-1.5 outline-none">
+                <option value="11">Ноември 2026</option>
+                <option value="10">Октомври 2026</option>
+                <option value="09">Септември 2026</option>
+              </select>
+              <button onclick="toggleAccFolder()" id="acc-folder-toggle-btn" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer">
+                <span id="acc-folder-action">Отвори</span> <span id="acc-folder-arrow">▾</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <input type="file" id="acc-native-camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleNativeUpload(this, 'accountant')">
+              <input type="file" id="acc-file-input" class="hidden" multiple onchange="handleMultiFileUpload(this, 'accountant')" />
+              <button onclick="openDesktopCameraModal()" class="py-2 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow transition-all flex items-center justify-center gap-1 active:scale-95">
+                <span>📷</span> Заснеми
+              </button>
+              <button onclick="document.getElementById('acc-file-input').click()" class="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs transition-all flex items-center justify-center gap-1 active:scale-95">
+                <span>📁</span> Прикачи
+              </button>
+            </div>
           </div>
-          <button onclick="document.getElementById('acc-upload-alert').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
+
+          <button id="btn-submit-batch" onclick="submitBatchForProcessing()" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-xs shadow-lg hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-1.5">
+            <span>🚀</span> Изпрати за обработка
+          </button>
         </div>
 
-        <!-- Document Preview List inside the Folder (Collapsible & Scrollable with max-h-80) -->
-        <div id="acc-folder-container" class="hidden pt-3 border-t border-slate-800 space-y-2">
-          <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
-            <span>Списък с натрупаните файлове в кутията (скролвайте вътре):</span>
+        <!-- TOP CARD 3: Дигитален Архив -->
+        <button id="acc-tab-btn-archive" type="button" onclick="switchAccountantTab(accountantActiveTab === 'archive' ? 'workspace' : 'archive')" class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 hover:border-emerald-500/50 shadow-xl flex flex-col justify-between gap-3 text-left transition-all hover:bg-slate-800/70 active:scale-[0.99] cursor-pointer">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-2xl">🗄️</span>
+                <div>
+                  <h3 class="font-bold text-sm text-white leading-tight">Дигитален Архив</h3>
+                  <p class="text-[10px] text-slate-400">Подредени в подпапки</p>
+                </div>
+              </div>
+              <span id="acc-archive-badge" class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-xs font-bold shrink-0">0</span>
+            </div>
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              Преименувани фактури по <strong class="text-slate-300">Месец</strong> и <strong class="text-slate-300">Доставчик</strong> с търсачка и преглед.
+            </p>
+          </div>
+          <div id="acc-archive-card-cta" class="w-full py-2 px-3 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold text-center">
+            Отвори Архива ➡️
+          </div>
+        </button>
+
+        <!-- TOP CARD 4: Сверка на фактури -->
+        <button id="acc-tab-btn-counter" type="button" onclick="switchAccountantTab(accountantActiveTab === 'counter' ? 'workspace' : 'counter')" class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 hover:border-amber-500/50 shadow-xl flex flex-col justify-between gap-3 text-left transition-all hover:bg-slate-800/70 active:scale-[0.99] cursor-pointer">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-2xl">✅</span>
+                <div>
+                  <h3 class="font-bold text-sm text-white leading-tight">Сверка на фактури</h3>
+                  <p class="text-[10px] text-slate-400">Контролен опис по фирми</p>
+                </div>
+              </div>
+              <span id="acc-counter-badge" class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-xs font-bold shrink-0">0</span>
+            </div>
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              Сравнете броя хартиени фактури по <strong class="text-slate-300">доставчик</strong> и <strong class="text-slate-300">номер</strong> за секунди.
+            </p>
+          </div>
+          <div id="acc-counter-card-cta" class="w-full py-2 px-3 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-bold text-center">
+            Отвори Сверка ➡️
+          </div>
+        </button>
+
+      </div>
+
+      <!-- Subtle Feedback Toast & Expandable Incoming Folder List (Shows right below top grid when opened) -->
+      <div id="acc-upload-alert" class="hidden bg-emerald-950/60 border border-emerald-500/40 p-2.5 rounded-xl flex items-center justify-between text-xs text-emerald-300">
+        <div class="flex items-center gap-2">
+          <span>✓</span>
+          <span id="acc-alert-msg">Фактурата е добавена успешно в папката за месеца.</span>
+        </div>
+        <button onclick="document.getElementById('acc-upload-alert').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <div id="acc-folder-container" class="hidden bg-slate-900/90 border border-slate-800 p-4 rounded-2xl shadow-xl space-y-2">
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+          <span>📁 Списък с натрупаните нови файлове във входящата папка:</span>
+          <div class="flex items-center gap-3">
             <span id="acc-batch-status" class="text-indigo-400 font-mono">Статус: Събиране на документи</span>
-          </div>
-          <div id="acc-documents-table" class="space-y-1.5 max-h-80 overflow-y-auto pr-2">
-            <p class="text-xs text-slate-500 py-2 text-center">Все още няма качени файлове за този месец.</p>
+            <button onclick="toggleAccFolder()" class="text-xs text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800">✕ Затвори</button>
           </div>
         </div>
+        <div id="acc-documents-table" class="space-y-1.5 max-h-80 overflow-y-auto pr-2">
+          <p class="text-xs text-slate-500 py-2 text-center">Все още няма качени файлове за този месец.</p>
         </div>
       </div>
+
+      <!-- TAB 1: WORKSPACE (Ready Exports + Control Report + History) -->
+      <div id="acc-tab-workspace" class="space-y-6">
 
       <!-- Section: Ready Export Files for Microinvest -->
       <div class="pt-2 space-y-4">
@@ -3122,32 +3117,35 @@
       const ws = document.getElementById('acc-tab-workspace');
       const ar = document.getElementById('acc-tab-archive');
       const cn = document.getElementById('acc-tab-counter');
-      const btnWs = document.getElementById('acc-tab-btn-workspace');
       const btnAr = document.getElementById('acc-tab-btn-archive');
       const btnCn = document.getElementById('acc-tab-btn-counter');
-      if (!ws || !ar || !btnWs || !btnAr) return;
+      const ctaAr = document.getElementById('acc-archive-card-cta');
+      const ctaCn = document.getElementById('acc-counter-card-cta');
+      if (!ws || !ar || !btnAr) return;
 
-      const baseInactive = 'bg-slate-900/90 border border-slate-800 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:bg-slate-800/80 active:scale-[0.99] cursor-pointer';
+      const cardBase = 'bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-xl flex flex-col justify-between gap-3 text-left transition-all hover:bg-slate-800/70 active:scale-[0.99] cursor-pointer';
       ws.classList.add('hidden');
       ar.classList.add('hidden');
       if (cn) cn.classList.add('hidden');
-      btnWs.className = `${baseInactive} hover:border-indigo-500/50`;
-      btnAr.className = `${baseInactive} hover:border-emerald-500/50`;
-      if (btnCn) btnCn.className = `${baseInactive} hover:border-amber-500/50`;
+      btnAr.className = `${cardBase} hover:border-emerald-500/50`;
+      if (btnCn) btnCn.className = `${cardBase} hover:border-amber-500/50`;
+      if (ctaAr) ctaAr.innerText = 'Отвори Архива ➡️';
+      if (ctaCn) ctaCn.innerText = 'Отвори Сверка ➡️';
 
       if (tab === 'archive') {
         ar.classList.remove('hidden');
-        btnAr.className = 'bg-emerald-600/20 border-2 border-emerald-500 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer';
+        btnAr.className = 'bg-emerald-950/40 p-5 rounded-2xl border-2 border-emerald-500 shadow-xl flex flex-col justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer';
+        if (ctaAr) ctaAr.innerText = '← Обратно към Готови файлове';
         populateArchiveLocationFilter();
         loadCompanyArchive();
       } else if (tab === 'counter' && cn && btnCn) {
         cn.classList.remove('hidden');
-        btnCn.className = 'bg-amber-600/20 border-2 border-amber-500 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer';
+        btnCn.className = 'bg-amber-950/40 p-5 rounded-2xl border-2 border-amber-500 shadow-xl flex flex-col justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer';
+        if (ctaCn) ctaCn.innerText = '← Обратно към Готови файлове';
         populateCounterLocationFilter();
         loadCompanyCounter();
       } else {
         ws.classList.remove('hidden');
-        btnWs.className = 'bg-indigo-600/20 border-2 border-indigo-500 p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3 text-left transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer';
       }
 
       if (!fromPop) {
