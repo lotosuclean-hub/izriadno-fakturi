@@ -439,7 +439,16 @@ def admin_get_billing_report(
     """)
     available_periods = [f"{r['year']}-{int(r['month']):02d}" for r in c.fetchall()]
 
-    # 3. Fetch all companies + their accountant
+    # 3. Fetch all approved accountants first (so even newly approved accountants with 0 firms appear in directory)
+    c.execute("""
+        SELECT id, username, full_name, COALESCE(firm_name, '') as firm_name
+        FROM users
+        WHERE role = 'accountant' AND COALESCE(approval_status, 'approved') = 'approved'
+        ORDER BY full_name ASC
+    """)
+    all_accountants = [dict(r) for r in c.fetchall()]
+
+    # 3b. Fetch all companies + their accountant
     c.execute("""
         SELECT comp.id, comp.name, comp.uic, comp.accountant_user_id,
                COALESCE(u.full_name, 'Неразпределен счетоводител') as accountant_name,
@@ -496,6 +505,16 @@ def admin_get_billing_report(
 
     # 6. Group by Accountant -> Companies
     by_accountant = {}
+    for acc in all_accountants:
+        by_accountant[acc["id"]] = {
+            "accountant_id": acc["id"],
+            "accountant_name": acc["full_name"],
+            "accountant_firm": acc["firm_name"],
+            "accountant_username": acc["username"],
+            "total_invoices": 0,
+            "total_due": 0.0,
+            "companies": [],
+        }
     grand_total_invoices = 0
     grand_total_due = 0.0
 

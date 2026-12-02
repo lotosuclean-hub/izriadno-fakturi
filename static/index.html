@@ -732,152 +732,249 @@
     <!-- VIEW 3: ADMIN MASTER CONTROL PANEL (LIVE)  -->
     <!-- ========================================== -->
     <section id="view-admin" class="hidden space-y-6">
-      
-      <!-- Live Metrics Bar -->
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
-          <p class="text-xs text-slate-400">Чакащи за обработка</p>
-          <p id="admin-stat-submitted" class="text-2xl font-bold text-amber-400 mt-1">0</p>
-          <p class="text-[10px] text-amber-400/80 mt-0.5">● Нови пратки от кантори</p>
-        </div>
-        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
-          <p class="text-xs text-slate-400">Изтеглени (в работа)</p>
-          <p id="admin-stat-downloaded" class="text-2xl font-bold text-cyan-400 mt-1">0</p>
-          <p class="text-[10px] text-cyan-400/80 mt-0.5">В папка za obrabotka</p>
-        </div>
-        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
-          <p class="text-xs text-slate-400">Готови и върнати</p>
-          <p id="admin-stat-completed" class="text-2xl font-bold text-emerald-400 mt-1">0</p>
-          <p class="text-[10px] text-emerald-400/80 mt-0.5">Качени в профилите</p>
-        </div>
-        <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
-          <p class="text-xs text-slate-400">Общо пратки</p>
-          <p id="admin-stat-total" class="text-2xl font-bold text-white mt-1">0</p>
-          <p class="text-[10px] text-slate-400 mt-0.5">100% разделени по ЕИК и обект</p>
-        </div>
-      </div>
-
-      <!-- Admin Pending Registrations Approval Panel -->
-      <div id="admin-registrations-panel" class="bg-slate-900/90 border border-amber-500/35 rounded-2xl p-4 shadow-xl space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5">
-            <span class="text-xl">🆕</span>
-            <div>
-              <h4 class="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                Заявки за регистрация на счетоводители
-                <span id="admin-pending-reg-badge" class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[10px]">0 чакащи</span>
-              </h4>
-              <p class="text-[11px] text-slate-400">Новите профили не могат да влизат, докато не се свържете с тях и не ги одобрите тук.</p>
-            </div>
-          </div>
-          <button onclick="loadAdminRegistrations()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold">
-            ↻ Обнови
-          </button>
-        </div>
-        <div id="admin-registrations-list" class="space-y-2">
-          <p class="text-xs text-slate-500 py-2">Няма чакащи заявки за одобрение.</p>
-        </div>
-      </div>
-
-      <!-- Admin Billing: Processed Invoices Counter & Amount Due per Firm / Accountant -->
-      <div class="bg-slate-900/90 border border-emerald-500/35 rounded-2xl p-5 shadow-xl space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <span class="text-2xl">💰</span>
-            <div>
-              <h4 class="text-sm font-bold text-white uppercase tracking-wider">Брояч на обработени фактури и дължими суми</h4>
-              <p class="text-[11px] text-slate-400">Автоматичен месечен отчет колко фактури са обработени за всяка фирма и колко дължи всеки счетоводител.</p>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <select id="admin-billing-period" onchange="loadAdminBilling()" class="bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-1.5 outline-none font-mono">
-              <option value="">Всички месеци</option>
-            </select>
-            <div class="flex items-center gap-1.5 bg-slate-950 border border-emerald-500/40 rounded-xl px-2.5 py-1">
-              <span class="text-[11px] text-slate-400">Цена/ф-ра:</span>
-              <input type="number" step="0.01" min="0" id="admin-billing-rate-input" value="0.50" class="w-16 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-emerald-300 text-center outline-none" />
-              <span class="text-xs font-bold text-emerald-400">€</span>
-              <button onclick="saveAdminBillingRate()" class="ml-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-all active:scale-95">
-                💾 Запази
-              </button>
-            </div>
-            <button onclick="copyAdminBillingReport()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition-colors">
-              📋 Копирай отчет
-            </button>
-          </div>
-        </div>
-
-        <!-- Totals Bar -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between">
-            <div>
-              <p class="text-[11px] text-slate-400">Общо обработени фактури (избран период)</p>
-              <p id="admin-billing-total-docs" class="text-2xl font-bold text-white font-mono mt-0.5">0 бр.</p>
-            </div>
-            <span class="text-3xl opacity-70">🧾</span>
-          </div>
-          <div class="bg-emerald-950/35 border border-emerald-500/35 rounded-xl p-3.5 flex items-center justify-between">
-            <div>
-              <p class="text-[11px] text-emerald-300 font-semibold">Обща дължима сума към Вас</p>
-              <p id="admin-billing-total-due" class="text-2xl font-black text-emerald-400 font-mono mt-0.5">0.00 €</p>
-            </div>
-            <span class="text-3xl opacity-80">💶</span>
-          </div>
-        </div>
-
-        <!-- Accountants -> Companies Breakdown -->
-        <div id="admin-billing-list" class="space-y-3">
-          <p class="text-xs text-slate-500 py-3 text-center">Зареждане на отчета...</p>
-        </div>
-      </div>
-
-      <!-- Global Daily Collect & Month Close Automation Bar -->
-      <div class="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xl">
-        <div class="flex items-center gap-2.5">
-          <span class="text-xl">⚙️</span>
-          <div>
-            <h4 class="text-xs font-bold text-white uppercase tracking-wider">Глобални действия (Всички фирми и обекти)</h4>
-            <p class="text-[11px] text-slate-400">Автоматично събиране на днешните снимки или затваряне на приключил месец с 1 клик.</p>
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button onclick="triggerAdminDailyPull()" class="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95">
-            <span>📥</span> Прибери днешните снимки (Всички)
-          </button>
-          <div class="flex items-center gap-1.5 bg-slate-950 border border-slate-700 rounded-xl p-1">
-            <select id="admin-close-month-select" class="bg-transparent text-white text-xs font-mono px-2 py-1 outline-none">
-              <option value="2026-11">11.2026</option>
-              <option value="2026-12">12.2026</option>
-              <option value="2026-10">10.2026</option>
-            </select>
-            <button onclick="triggerAdminCloseMonthAll()" class="px-3 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-bold flex items-center gap-1 transition-all active:scale-95">
-              <span>🔒</span> Затвори месеца за ВСИЧКИ
-            </button>
-          </div>
-        </div>
-      </div>
 
       <!-- Hidden file input for returning processed .xls or Z-report strictly to a specific package -->
       <input type="file" id="admin-result-upload-input" accept=".xls,.xlsx,.csv,.jpg,.jpeg,.png,.pdf" class="hidden" onchange="handleAdminResultFileSelected(this)">
 
-      <!-- LIVE QUEUE: ALL PACKAGES BY ACCOUNTANT / COMPANY / LOCATION -->
-      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-        <div class="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-950/60">
-          <div class="flex items-center gap-2.5">
-            <span class="text-xl">🛡️</span>
-            <div>
-              <h3 class="font-bold text-sm text-white">Централна опашка: Пратки по Кантора, Фирма (ЕИК) и Обект</h3>
-              <p class="text-[11px] text-slate-400">Всяка пратка има уникален паспорт (manifest.json) и тройна проверка при връщане на готовия .xls файл.</p>
-            </div>
+      <!-- ================================================== -->
+      <!-- ADMIN PAGE 1: MAIN DASHBOARD (ALL FIRMS OVERVIEW)  -->
+      <!-- ================================================== -->
+      <div id="admin-page-home" class="space-y-6">
+
+        <!-- Live Metrics Bar (All Firms) -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
+            <p class="text-xs text-slate-400">Чакащи за обработка</p>
+            <p id="admin-stat-submitted" class="text-2xl font-bold text-amber-400 mt-1">0</p>
+            <p class="text-[10px] text-amber-400/80 mt-0.5">● Нови пратки от кантори</p>
           </div>
-          <button onclick="loadAdminPackages()" class="px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition-all">
-            <span>↻</span> Опресни опашката
-          </button>
+          <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
+            <p class="text-xs text-slate-400">Изтеглени (в работа)</p>
+            <p id="admin-stat-downloaded" class="text-2xl font-bold text-cyan-400 mt-1">0</p>
+            <p class="text-[10px] text-cyan-400/80 mt-0.5">В папка za obrabotka</p>
+          </div>
+          <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
+            <p class="text-xs text-slate-400">Готови и върнати</p>
+            <p id="admin-stat-completed" class="text-2xl font-bold text-emerald-400 mt-1">0</p>
+            <p class="text-[10px] text-emerald-400/80 mt-0.5">Качени в профилите</p>
+          </div>
+          <div class="bg-slate-900/90 p-4 rounded-2xl border border-slate-800 shadow-lg">
+            <p class="text-xs text-slate-400">Общо пратки</p>
+            <p id="admin-stat-total" class="text-2xl font-bold text-white mt-1">0</p>
+            <p class="text-[10px] text-slate-400 mt-0.5">100% разделени по ЕИК и обект</p>
+          </div>
         </div>
 
-        <div id="admin-packages-container" class="p-4 space-y-3">
-          <p class="text-xs text-slate-500 py-8 text-center">Зареждане на пратките...</p>
+        <!-- Primary Navigation Button -> Accountants Directory Page -->
+        <button type="button" onclick="openAdminAccountantsPage()" class="w-full bg-gradient-to-r from-indigo-950/90 via-slate-900 to-emerald-950/80 hover:brightness-110 border border-indigo-500/40 rounded-2xl p-5 shadow-xl flex flex-wrap items-center justify-between gap-4 text-left transition-all active:scale-[0.99] cursor-pointer">
+          <div class="flex items-center gap-4">
+            <div class="w-12 h-12 rounded-2xl bg-indigo-600/25 border border-indigo-500/40 text-indigo-300 flex items-center justify-center text-2xl shrink-0">
+              👥
+            </div>
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center gap-2">
+                Счетоводители и фирми
+                <span id="admin-accountants-count-badge" class="px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/35 font-mono text-xs">0</span>
+              </h3>
+              <p class="text-xs text-slate-400 mt-0.5">Отвори списъка на всички счетоводители, техните фирми, пратки и дължими суми</p>
+            </div>
+          </div>
+          <span class="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs shadow flex items-center gap-1.5">
+            Отвори списъка <span>➡️</span>
+          </span>
+        </button>
+
+        <!-- Overall Billing Summary & Rate Configuration (All Firms Combined) -->
+        <div class="bg-slate-900/90 border border-emerald-500/35 rounded-2xl p-5 shadow-xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="text-2xl">💰</span>
+              <div>
+                <h4 class="text-sm font-bold text-white uppercase tracking-wider">Общ месечен оборот (Всички фирми)</h4>
+                <p class="text-[11px] text-slate-400">Общ брой обработени фактури, цена на обработка и обща дължима сума към Вас.</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <select id="admin-billing-period" onchange="loadAdminBilling()" class="bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-1.5 outline-none font-mono">
+                <option value="">Всички месеци</option>
+              </select>
+              <div class="flex items-center gap-1.5 bg-slate-950 border border-emerald-500/40 rounded-xl px-2.5 py-1">
+                <span class="text-[11px] text-slate-400">Цена/ф-ра:</span>
+                <input type="number" step="0.01" min="0" id="admin-billing-rate-input" value="0.50" class="w-16 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-emerald-300 text-center outline-none" />
+                <span class="text-xs font-bold text-emerald-400">€</span>
+                <button onclick="saveAdminBillingRate()" class="ml-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-all active:scale-95">
+                  💾 Запази
+                </button>
+              </div>
+              <button onclick="copyAdminBillingReport()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition-colors">
+                📋 Копирай общ отчет
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between">
+              <div>
+                <p class="text-[11px] text-slate-400">Общо обработени фактури (всички фирми)</p>
+                <p id="admin-billing-total-docs" class="text-2xl font-bold text-white font-mono mt-0.5">0 бр.</p>
+              </div>
+              <span class="text-3xl opacity-70">🧾</span>
+            </div>
+            <div class="bg-emerald-950/35 border border-emerald-500/35 rounded-xl p-3.5 flex items-center justify-between">
+              <div>
+                <p class="text-[11px] text-emerald-300 font-semibold">Обща дължима сума към Вас</p>
+                <p id="admin-billing-total-due" class="text-2xl font-black text-emerald-400 font-mono mt-0.5">0.00 €</p>
+              </div>
+              <span class="text-3xl opacity-80">💶</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin Pending Registrations Approval Panel -->
+        <div id="admin-registrations-panel" class="bg-slate-900/90 border border-amber-500/35 rounded-2xl p-4 shadow-xl space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="text-xl">🆕</span>
+              <div>
+                <h4 class="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                  Заявки за регистрация на счетоводители
+                  <span id="admin-pending-reg-badge" class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[10px]">0 чакащи</span>
+                </h4>
+                <p class="text-[11px] text-slate-400">Новите профили не могат да влизат, докато не се свържете с тях и не ги одобрите тук.</p>
+              </div>
+            </div>
+            <button onclick="loadAdminRegistrations()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold">
+              ↻ Обнови
+            </button>
+          </div>
+          <div id="admin-registrations-list" class="space-y-2">
+            <p class="text-xs text-slate-500 py-2">Няма чакащи заявки за одобрение.</p>
+          </div>
+        </div>
+
+        <!-- Global Daily Collect & Month Close Automation Bar -->
+        <div class="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+          <div class="flex items-center gap-2.5">
+            <span class="text-xl">⚙️</span>
+            <div>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">Глобални действия (Всички фирми и обекти)</h4>
+              <p class="text-[11px] text-slate-400">Автоматично събиране на днешните снимки или затваряне на приключил месец с 1 клик.</p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="triggerAdminDailyPull()" class="px-3.5 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95">
+              <span>📥</span> Прибери днешните снимки (Всички)
+            </button>
+            <div class="flex items-center gap-1.5 bg-slate-950 border border-slate-700 rounded-xl p-1">
+              <select id="admin-close-month-select" class="bg-transparent text-white text-xs font-mono px-2 py-1 outline-none">
+                <option value="2026-11">11.2026</option>
+                <option value="2026-12">12.2026</option>
+                <option value="2026-10">10.2026</option>
+              </select>
+              <button onclick="triggerAdminCloseMonthAll()" class="px-3 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-bold flex items-center gap-1 transition-all active:scale-95">
+                <span>🔒</span> Затвори месеца за ВСИЧКИ
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div> <!-- END ADMIN PAGE 1: HOME -->
+
+      <!-- ================================================== -->
+      <!-- ADMIN PAGE 2: ACCOUNTANTS LIST (NAMES ONE BY ONE)  -->
+      <!-- ================================================== -->
+      <div id="admin-page-accountants" class="hidden space-y-5">
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <button type="button" onclick="openAdminHomePage()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-colors">
+                ← Главен панел
+              </button>
+              <div>
+                <h3 class="text-base font-bold text-white">👥 Списък на счетоводителите</h3>
+                <p class="text-[11px] text-slate-400">Изберете име на счетоводител, за да видите неговите фирми, пратки и дължима сума.</p>
+              </div>
+            </div>
+            <div class="relative min-w-[220px]">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
+              <input type="text" id="admin-accountants-search" oninput="renderAdminAccountantsDirectory()" placeholder="Търси счетоводител..." class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl pl-8 pr-3 py-2 text-xs text-white outline-none" />
+            </div>
+          </div>
+
+          <div id="admin-accountants-list" class="space-y-2">
+            <p class="text-xs text-slate-500 py-6 text-center">Зареждане на счетоводителите...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================== -->
+      <!-- ADMIN PAGE 3: SELECTED ACCOUNTANT DETAILS & FIRMS  -->
+      <!-- ================================================== -->
+      <div id="admin-page-accountant-detail" class="hidden space-y-5">
+        <!-- Back & Header Card -->
+        <div class="bg-slate-900/90 border border-indigo-500/35 rounded-2xl p-5 shadow-xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <button type="button" onclick="openAdminAccountantsPage()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-colors">
+                ← Счетоводители
+              </button>
+              <div>
+                <h3 id="admin-detail-acc-name" class="text-base md:text-lg font-bold text-white">Счетоводител</h3>
+                <p id="admin-detail-acc-meta" class="text-xs text-slate-400"></p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <select id="admin-detail-period" onchange="syncDetailBillingPeriod(this.value)" class="bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-1.5 outline-none font-mono">
+                <option value="">Всички месеци</option>
+              </select>
+              <button onclick="copySelectedAccountantReport()" class="px-3.5 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 font-bold transition-colors">
+                📋 Копирай отчет
+              </button>
+            </div>
+          </div>
+
+          <!-- Accountant Totals -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-3">
+              <p class="text-[11px] text-slate-400">Обслужвани фирми</p>
+              <p id="admin-detail-firms-count" class="text-xl font-bold text-white font-mono mt-0.5">0</p>
+            </div>
+            <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-3">
+              <p class="text-[11px] text-slate-400">Обработени фактури (избран период)</p>
+              <p id="admin-detail-docs-count" class="text-xl font-bold text-indigo-300 font-mono mt-0.5">0 бр.</p>
+            </div>
+            <div class="bg-emerald-950/35 border border-emerald-500/35 rounded-xl p-3">
+              <p class="text-[11px] text-emerald-300 font-semibold">Дължима сума от счетоводителя</p>
+              <p id="admin-detail-amount-due" class="text-xl font-black text-emerald-400 font-mono mt-0.5">0.00 €</p>
+            </div>
+          </div>
+
+          <!-- Firms Breakdown for This Accountant -->
+          <div class="space-y-2">
+            <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider">🏢 Фирми и брояч за периода</h4>
+            <div id="admin-detail-firms-list" class="space-y-2"></div>
+          </div>
+        </div>
+
+        <!-- Packages Queue strictly for This Accountant's Firms -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+          <div class="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-950/60">
+            <div class="flex items-center gap-2.5">
+              <span class="text-xl">📦</span>
+              <div>
+                <h3 class="font-bold text-sm text-white">Пратки на фирмите на този счетоводител</h3>
+                <p class="text-[11px] text-slate-400">Изтегляне на ZIP и качване на готов .xls с тройна проверка (ЕИК + Фирма + Обект).</p>
+              </div>
+            </div>
+            <button onclick="loadAdminPackages()" class="px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition-all">
+              <span>↻</span> Опресни
+            </button>
+          </div>
+          <div id="admin-packages-container" class="p-4 space-y-3">
+            <p class="text-xs text-slate-500 py-8 text-center">Зареждане на пратките...</p>
+          </div>
         </div>
       </div>
 
@@ -1603,6 +1700,7 @@
 
       if (user.role === 'admin') {
         document.getElementById('view-admin').classList.remove('hidden');
+        openAdminHomePage();
         loadAdminPackages();
         loadAdminRegistrations();
         loadAdminBilling();
@@ -1870,14 +1968,126 @@
     }
 
     // =========================================================
-    // ADMIN BILLING: PROCESSED INVOICE COUNTER & AMOUNT DUE
+    // ADMIN NAVIGATION (3 PAGES: HOME -> ACCOUNTANTS -> DETAIL)
     // =========================================================
     let adminBillingCache = null;
+    let adminAllPackagesCache = [];
+    let selectedAdminAccountantId = null;
+
+    function openAdminHomePage() {
+      document.getElementById('admin-page-home')?.classList.remove('hidden');
+      document.getElementById('admin-page-accountants')?.classList.add('hidden');
+      document.getElementById('admin-page-accountant-detail')?.classList.add('hidden');
+    }
+
+    function openAdminAccountantsPage() {
+      document.getElementById('admin-page-home')?.classList.add('hidden');
+      document.getElementById('admin-page-accountants')?.classList.remove('hidden');
+      document.getElementById('admin-page-accountant-detail')?.classList.add('hidden');
+      renderAdminAccountantsDirectory();
+    }
+
+    function openAdminAccountantDetail(accountantId) {
+      selectedAdminAccountantId = accountantId;
+      document.getElementById('admin-page-home')?.classList.add('hidden');
+      document.getElementById('admin-page-accountants')?.classList.add('hidden');
+      document.getElementById('admin-page-accountant-detail')?.classList.remove('hidden');
+      renderSelectedAccountantDetail();
+      renderAdminPackagesForSelectedAccountant();
+    }
+
+    function syncDetailBillingPeriod(val) {
+      const mainSel = document.getElementById('admin-billing-period');
+      if (mainSel) mainSel.value = val;
+      loadAdminBilling();
+    }
+
+    function renderAdminAccountantsDirectory() {
+      const listEl = document.getElementById('admin-accountants-list');
+      if (!listEl) return;
+      const accs = (adminBillingCache && adminBillingCache.accountants) ? adminBillingCache.accountants : [];
+      const q = (document.getElementById('admin-accountants-search')?.value || '').trim().toLowerCase();
+
+      const filtered = accs.filter(a => {
+        if (!q) return true;
+        return (a.accountant_name || '').toLowerCase().includes(q)
+          || (a.accountant_firm || '').toLowerCase().includes(q)
+          || (a.accountant_username || '').toLowerCase().includes(q);
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-slate-500 py-8 text-center">Няма намерени счетоводители.</p>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(acc => {
+        const aid = acc.accountant_id == null ? 'null' : acc.accountant_id;
+        return `
+          <button type="button" onclick="openAdminAccountantDetail(${aid})" class="w-full px-4 py-3.5 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 hover:border-indigo-500/50 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] cursor-pointer">
+            <span class="flex items-center gap-3 min-w-0">
+              <span class="w-9 h-9 rounded-xl bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 flex items-center justify-center text-base shrink-0">💼</span>
+              <span class="text-sm font-bold text-white truncate">${acc.accountant_name}</span>
+            </span>
+            <span class="text-slate-400 text-xs font-semibold shrink-0">Отвори ➡️</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderSelectedAccountantDetail() {
+      if (!adminBillingCache) return;
+      const accs = adminBillingCache.accountants || [];
+      const acc = accs.find(a => a.accountant_id === selectedAdminAccountantId);
+      if (!acc) return;
+
+      const nameEl = document.getElementById('admin-detail-acc-name');
+      const metaEl = document.getElementById('admin-detail-acc-meta');
+      const firmsCntEl = document.getElementById('admin-detail-firms-count');
+      const docsCntEl = document.getElementById('admin-detail-docs-count');
+      const dueEl = document.getElementById('admin-detail-amount-due');
+      const firmsListEl = document.getElementById('admin-detail-firms-list');
+
+      if (nameEl) nameEl.innerText = acc.accountant_name;
+      if (metaEl) {
+        const parts = [];
+        if (acc.accountant_firm) parts.push(`🏢 ${acc.accountant_firm}`);
+        if (acc.accountant_username) parts.push(`@${acc.accountant_username}`);
+        metaEl.innerText = parts.join(' • ') || 'Счетоводител';
+      }
+      if (firmsCntEl) firmsCntEl.innerText = (acc.companies || []).length;
+      if (docsCntEl) docsCntEl.innerText = `${acc.total_invoices || 0} бр.`;
+      if (dueEl) dueEl.innerText = `${Number(acc.total_due || 0).toFixed(2)} €`;
+
+      const rate = Number(adminBillingCache.price_per_invoice || 0).toFixed(2);
+      if (firmsListEl) {
+        const comps = acc.companies || [];
+        if (comps.length === 0) {
+          firmsListEl.innerHTML = `<p class="text-xs text-slate-500 py-3">Този счетоводител все още няма добавени фирми.</p>`;
+        } else {
+          firmsListEl.innerHTML = comps.map(c => `
+            <div class="px-4 py-3 rounded-xl bg-slate-950/80 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="font-bold text-white text-sm">🏢 ${c.company_name}</span>
+                <span class="text-[11px] font-mono text-slate-400 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">ЕИК ${c.uic}</span>
+              </div>
+              <div class="flex items-center gap-3 shrink-0 font-mono">
+                <span class="px-2.5 py-0.5 rounded-full ${c.invoice_count > 0 ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/35' : 'bg-slate-800 text-slate-400 border border-slate-700'} font-bold text-xs">
+                  ${c.invoice_count} ф-ри
+                </span>
+                <span class="text-[11px] text-slate-500 hidden sm:inline">× ${rate} € =</span>
+                <span class="font-bold text-sm ${c.amount_due > 0 ? 'text-emerald-400' : 'text-slate-500'} min-w-[76px] text-right">
+                  ${Number(c.amount_due || 0).toFixed(2)} €
+                </span>
+              </div>
+            </div>
+          `).join('');
+        }
+      }
+    }
 
     async function loadAdminBilling() {
-      const listEl = document.getElementById('admin-billing-list');
       const perSel = document.getElementById('admin-billing-period');
-      if (!listEl) return;
+      const detSel = document.getElementById('admin-detail-period');
 
       const periodVal = perSel ? perSel.value : '';
       const params = new URLSearchParams();
@@ -1899,74 +2109,58 @@
           rateInput.value = Number(data.price_per_invoice).toFixed(2);
         }
 
-        if (perSel && Array.isArray(data.available_periods)) {
-          const curVal = perSel.value;
-          const opts = ['<option value="">Всички месеци</option>'].concat(
+        if (Array.isArray(data.available_periods)) {
+          const optsHtml = ['<option value="">Всички месеци</option>'].concat(
             data.available_periods.map(p => {
               const [y, m] = p.split('-');
               return `<option value="${p}">${formatMonthBg(y, m)}</option>`;
             })
-          );
-          perSel.innerHTML = opts.join('');
-          if (curVal && data.available_periods.includes(curVal)) {
-            perSel.value = curVal;
-          }
+          ).join('');
+          [perSel, detSel].forEach(sel => {
+            if (!sel) return;
+            sel.innerHTML = optsHtml;
+            if (periodVal && data.available_periods.includes(periodVal)) {
+              sel.value = periodVal;
+            }
+          });
         }
 
         const totalDocsEl = document.getElementById('admin-billing-total-docs');
         const totalDueEl = document.getElementById('admin-billing-total-due');
+        const accCntBadge = document.getElementById('admin-accountants-count-badge');
         if (totalDocsEl) totalDocsEl.innerText = `${data.grand_total_invoices || 0} бр.`;
         if (totalDueEl) totalDueEl.innerText = `${Number(data.grand_total_due || 0).toFixed(2)} €`;
+        if (accCntBadge) accCntBadge.innerText = `${(data.accountants || []).length} бр.`;
 
-        const accs = data.accountants || [];
-        if (accs.length === 0) {
-          listEl.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">Все още няма фирми за отчитане.</p>`;
-          return;
+        renderAdminAccountantsDirectory();
+        if (selectedAdminAccountantId !== null) {
+          renderSelectedAccountantDetail();
         }
-
-        const rate = Number(data.price_per_invoice || 0).toFixed(2);
-        listEl.innerHTML = accs.map(acc => {
-          const accSubtitle = acc.accountant_firm
-            ? `${acc.accountant_firm} (@${acc.accountant_username})`
-            : (acc.accountant_username ? `@${acc.accountant_username}` : '');
-          const rowsHtml = (acc.companies || []).map(c => `
-            <div class="px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800/90 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="flex flex-wrap items-center gap-2 min-w-0">
-                <span class="font-bold text-white">🏢 ${c.company_name}</span>
-                <span class="text-[10px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">ЕИК ${c.uic}</span>
-              </div>
-              <div class="flex items-center gap-3 shrink-0 font-mono">
-                <span class="px-2.5 py-0.5 rounded-full ${c.invoice_count > 0 ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/35' : 'bg-slate-800 text-slate-400 border border-slate-700'} font-bold text-xs">
-                  ${c.invoice_count} ф-ри
-                </span>
-                <span class="text-[11px] text-slate-500 hidden sm:inline">× ${rate} € =</span>
-                <span class="font-bold text-sm ${c.amount_due > 0 ? 'text-emerald-400' : 'text-slate-500'} min-w-[74px] text-right">
-                  ${Number(c.amount_due || 0).toFixed(2)} €
-                </span>
-              </div>
-            </div>
-          `).join('');
-
-          return `
-            <details open class="bg-slate-950/75 border border-slate-800 rounded-2xl overflow-hidden">
-              <summary class="px-4 py-3 cursor-pointer flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 hover:bg-slate-800/70 select-none">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-base">💼</span>
-                  <span class="text-xs md:text-sm font-bold text-white">${acc.accountant_name}</span>
-                  ${accSubtitle ? `<span class="text-[11px] text-slate-400">${accSubtitle}</span>` : ''}
-                </div>
-                <div class="flex items-center gap-2.5 font-mono text-xs">
-                  <span class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold">${acc.total_invoices} бр.</span>
-                  <span class="px-3 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-black">Дължимо: ${Number(acc.total_due || 0).toFixed(2)} €</span>
-                </div>
-              </summary>
-              <div class="p-3 space-y-2">${rowsHtml}</div>
-            </details>
-          `;
-        }).join('');
       } catch (e) {
         console.warn('Admin billing load error:', e);
       }
+    }
+
+    function copySelectedAccountantReport() {
+      if (!adminBillingCache) return;
+      const acc = (adminBillingCache.accountants || []).find(a => a.accountant_id === selectedAdminAccountantId);
+      if (!acc) return;
+      const detSel = document.getElementById('admin-detail-period');
+      const perLabel = detSel && detSel.value ? detSel.options[detSel.selectedIndex].text : 'Всички месеци';
+      const rate = Number(adminBillingCache.price_per_invoice || 0).toFixed(2);
+      const lines = [
+        `💰 ОТЧЕТ ЗА ${acc.accountant_name.toUpperCase()} (${perLabel})`,
+        `Тарифа: ${rate} € / фактура | Общо: ${acc.total_invoices} бр. | ДЪЛЖИМО: ${Number(acc.total_due || 0).toFixed(2)} €`,
+        '----------------------------------------'
+      ];
+      for (const c of (acc.companies || [])) {
+        lines.push(`• ${c.company_name} (ЕИК ${c.uic}): ${c.invoice_count} бр. × ${rate} € = ${Number(c.amount_due || 0).toFixed(2)} €`);
+      }
+      navigator.clipboard.writeText(lines.join('\n')).then(() => {
+        alert('✅ Отчетът за счетоводителя е копиран!');
+      }).catch(() => {
+        alert('Неуспешно копиране.');
+      });
     }
 
     async function saveAdminBillingRate() {
@@ -3518,14 +3712,13 @@
     }
 
     async function loadAdminPackages() {
-      const container = document.getElementById('admin-packages-container');
-      if (!container) return;
       try {
         const res = await fetch('/api/admin/packages');
         const data = await res.json();
         const pkgs = data.packages || [];
+        adminAllPackagesCache = pkgs;
 
-        // Update live stats
+        // Update live stats on Admin Home Page (All firms)
         const subCount = pkgs.filter(p => p.status === 'submitted').length;
         const dlCount = pkgs.filter(p => p.status === 'downloaded').length;
         const compCount = pkgs.filter(p => p.status === 'completed').length;
@@ -3538,63 +3731,77 @@
         if (s3) s3.innerText = compCount;
         if (s4) s4.innerText = pkgs.length;
 
-        if (pkgs.length === 0) {
-          container.innerHTML = `<p class="text-xs text-slate-500 py-8 text-center">Все още няма изпратени пратки за обработка от счетоводители.</p>`;
-          return;
+        renderAdminPackagesForSelectedAccountant();
+      } catch (err) {
+        const container = document.getElementById('admin-packages-container');
+        if (container) {
+          container.innerHTML = `<p class="text-xs text-rose-400 py-4 text-center">Грешка при зареждане на пратките: ${err.message}</p>`;
         }
+      }
+    }
 
-        container.innerHTML = pkgs.map(p => {
-          const statusBadge = p.status === 'submitted'
-            ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">⏳ Чака обработка</span>`
-            : p.status === 'downloaded'
-              ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">📥 Изтеглена (в работа)</span>`
-              : `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">✅ Готова и върната</span>`;
+    function renderAdminPackagesForSelectedAccountant() {
+      const container = document.getElementById('admin-packages-container');
+      if (!container) return;
 
-          const safeLabel = `${p.company_name} (ЕИК ${p.company_uic}) — ${p.location_name} — Пратка №${p.package_number}`.replace(/'/g, "\\'");
-          const exportsInfo = (p.exports && p.exports.length > 0)
-            ? `<div class="mt-2 pt-2 border-t border-slate-800/80 flex flex-wrap gap-2 text-[11px] text-emerald-300">
-                 ${p.exports.map(ex => `<span class="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30">📊 ${ex.filename} ${ex.downloaded_at ? '(✅ Изтеглен от счетоводител)' : '(🟢 Чака сваляне)'}</span>`).join('')}
-               </div>`
-            : '';
+      const pkgs = (adminAllPackagesCache || []).filter(p => {
+        if (selectedAdminAccountantId === null) return p.accountant_user_id == null;
+        return Number(p.accountant_user_id) === Number(selectedAdminAccountantId);
+      });
 
-          return `
-            <div class="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 hover:border-slate-700 transition-colors">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="space-y-1">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-[11px] px-2 py-0.5 rounded-lg bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-semibold">💼 ${p.accountant_name}</span>
-                    <span class="text-sm font-bold text-white">🏢 ${p.company_name}</span>
-                    <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">ЕИК ${p.company_uic}</span>
-                    ${statusBadge}
-                  </div>
-                  <div class="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-                    <span class="font-semibold text-emerald-400">📍 ${p.location_name} (${p.location_code})</span>
-                    <span class="text-slate-500">•</span>
-                    <span class="font-mono text-[11px] text-slate-400">Стоки: ${p.stock_account} / Приходи: ${p.revenue_account}</span>
-                    <span class="text-slate-500">•</span>
-                    <span class="font-bold text-white">📦 Пратка №${p.package_number} (${String(p.month).padStart(2,'0')}.${p.year})</span>
-                    <span class="text-slate-500">•</span>
-                    <span class="text-amber-300 font-semibold">${p.doc_count} фактури</span>
-                    <span class="text-[10px] text-slate-500">(${p.submitted_at})</span>
-                  </div>
+      if (pkgs.length === 0) {
+        container.innerHTML = `<p class="text-xs text-slate-500 py-8 text-center">Този счетоводител все още няма изпратени пратки за обработка.</p>`;
+        return;
+      }
+
+      container.innerHTML = pkgs.map(p => {
+        const statusBadge = p.status === 'submitted'
+          ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">⏳ Чака обработка</span>`
+          : p.status === 'downloaded'
+            ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">📥 Изтеглена (в работа)</span>`
+            : `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">✅ Готова и върната</span>`;
+
+        const safeLabel = `${p.company_name} (ЕИК ${p.company_uic}) — ${p.location_name} — Пратка №${p.package_number}`.replace(/'/g, "\\'");
+        const exportsInfo = (p.exports && p.exports.length > 0)
+          ? `<div class="mt-2 pt-2 border-t border-slate-800/80 flex flex-wrap gap-2 text-[11px] text-emerald-300">
+               ${p.exports.map(ex => `<span class="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30">📊 ${ex.filename} ${ex.downloaded_at ? '(✅ Изтеглен от счетоводител)' : '(🟢 Чака сваляне)'}</span>`).join('')}
+             </div>`
+          : '';
+
+        return `
+          <div class="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 hover:border-slate-700 transition-colors">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-sm font-bold text-white">🏢 ${p.company_name}</span>
+                  <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">ЕИК ${p.company_uic}</span>
+                  ${statusBadge}
                 </div>
-
-                <div class="flex items-center gap-2 shrink-0">
-                  <button onclick="downloadAdminPackageZip(${p.id})" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95">
-                    <span>📥</span> Изтегли ZIP
-                  </button>
-                  <button onclick="triggerAdminUploadResult(${p.id}, '${p.company_uic}', ${p.company_id}, ${p.location_id}, '${safeLabel}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow flex items-center gap-1.5 transition-all active:scale-95">
-                    <span>📤</span> Качи готов .xls
-                  </button>
+                <div class="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                  <span class="font-semibold text-emerald-400">📍 ${p.location_name} (${p.location_code})</span>
+                  <span class="text-slate-500">•</span>
+                  <span class="font-mono text-[11px] text-slate-400">Стоки: ${p.stock_account} / Приходи: ${p.revenue_account}</span>
+                  <span class="text-slate-500">•</span>
+                  <span class="font-bold text-white">📦 Пратка №${p.package_number} (${String(p.month).padStart(2,'0')}.${p.year})</span>
+                  <span class="text-slate-500">•</span>
+                  <span class="text-amber-300 font-semibold">${p.doc_count} фактури</span>
+                  <span class="text-[10px] text-slate-500">(${p.submitted_at})</span>
                 </div>
               </div>
-              ${exportsInfo}
+
+              <div class="flex items-center gap-2 shrink-0">
+                <button onclick="downloadAdminPackageZip(${p.id})" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95">
+                  <span>📥</span> Изтегли ZIP
+                </button>
+                <button onclick="triggerAdminUploadResult(${p.id}, '${p.company_uic}', ${p.company_id}, ${p.location_id}, '${safeLabel}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow flex items-center gap-1.5 transition-all active:scale-95">
+                  <span>📤</span> Качи готов .xls
+                </button>
+              </div>
             </div>
-          `;
-        }).join('');
-      } catch (err) {
-        container.innerHTML = `<p class="text-xs text-rose-400 py-4 text-center">Грешка при зареждане на пратките: ${err.message}</p>`;
-      }
+            ${exportsInfo}
+          </div>
+        `;
+      }).join('');
     }
 
     function downloadAdminPackageZip(pkgId) {
