@@ -1964,6 +1964,10 @@ def download_export_by_id(export_id: int, inline: bool = False, user: dict = Dep
         media_type = "image/png"
     elif fname_low.endswith(".pdf"):
         media_type = "application/pdf"
+    elif fname_low.endswith((".html", ".htm")):
+        media_type = "text/html; charset=utf-8"
+    elif fname_low.endswith(".txt"):
+        media_type = "text/plain; charset=utf-8"
     else:
         media_type = "application/vnd.ms-excel"
 

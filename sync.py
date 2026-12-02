@@ -139,7 +139,7 @@ def cmd_push(server: str):
 
         result_files = [
             f for f in files
-            if f.lower().endswith((".xls", ".xlsx", ".csv", ".jpg", ".jpeg", ".png", ".pdf"))
+            if f.lower().endswith((".xls", ".xlsx", ".csv", ".jpg", ".jpeg", ".png", ".pdf", ".html", ".txt"))
             and f != "manifest.json"
         ]
         if not result_files:
@@ -161,7 +161,9 @@ def cmd_push(server: str):
                 file_bytes = fp.read()
 
             low = fname.lower()
-            if "z_otchet" in low or "z-otchet" in low or "zreport" in low or low.endswith((".jpg", ".jpeg", ".png")):
+            if "doklad" in low or "kontrol" in low or "report" in low or low.endswith((".html", ".txt")):
+                file_type = "control_report"
+            elif "z_otchet" in low or "z-otchet" in low or "zreport" in low or low.endswith((".jpg", ".jpeg", ".png")):
                 file_type = "z_report"
             elif "bank" in low:
                 file_type = "bank_xls"

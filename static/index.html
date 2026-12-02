@@ -569,6 +569,23 @@
 
         </div>
 
+        <!-- Card 5 (Full-Width Banner): Контролен доклад и Сверка (Auto-clears into History on Download) -->
+        <div class="bg-slate-900/90 p-4 rounded-2xl border border-indigo-500/30 shadow-xl space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="text-2xl">📋</span>
+              <div>
+                <h3 class="font-bold text-sm text-white">Контролен доклад и Сверка (Фактури ↔ Банка ↔ Z-отчет)</h3>
+                <p class="text-[11px] text-slate-400">Пълна проверка за липсващи фактури, съвпадение с банката и ПОС оборота — изчиства се в История след сваляне.</p>
+              </div>
+            </div>
+            <span id="card-report-count" class="text-xs font-bold text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-0.5 rounded-full">0 нови</span>
+          </div>
+          <div id="exports-list-report" class="space-y-2 text-xs">
+            <p class="text-[11px] text-slate-500 py-3 text-center bg-slate-950/40 rounded-xl border border-dashed border-slate-800">Няма нов контролен доклад.</p>
+          </div>
+        </div>
+
         <!-- Collapsible History of Already Downloaded Exports -->
         <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-3">
           <button type="button" onclick="toggleDownloadedHistory()" class="w-full flex items-center justify-between px-2 py-1 text-xs text-slate-400 hover:text-slate-200 transition-colors">
@@ -3450,6 +3467,7 @@
       const saleEl = document.getElementById('exports-list-sale');
       const bankEl = document.getElementById('exports-list-bank');
       const zrepEl = document.getElementById('exports-list-zreport');
+      const repEl = document.getElementById('exports-list-report');
       const histEl = document.getElementById('acc-downloaded-history-list');
       const newBadge = document.getElementById('acc-new-exports-badge');
       const histCount = document.getElementById('acc-history-count');
@@ -3458,10 +3476,11 @@
       const active = exportsList.filter(e => !e.downloaded_at);
       const history = exportsList.filter(e => !!e.downloaded_at);
 
-      const purchActive = active.filter(e => e.file_type !== 'bank_xls' && e.file_type !== 'sale_xls' && e.file_type !== 'z_report');
+      const purchActive = active.filter(e => e.file_type !== 'bank_xls' && e.file_type !== 'sale_xls' && e.file_type !== 'z_report' && e.file_type !== 'control_report');
       const saleActive = active.filter(e => e.file_type === 'sale_xls');
       const bankActive = active.filter(e => e.file_type === 'bank_xls');
       const zrepActive = active.filter(e => e.file_type === 'z_report');
+      const repActive = active.filter(e => e.file_type === 'control_report');
 
       if (newBadge) newBadge.innerText = `${active.length} нови`;
       if (histCount) histCount.innerText = history.length;
@@ -3470,10 +3489,12 @@
       const c2 = document.getElementById('card-prodajbi-count');
       const c3 = document.getElementById('card-banka-count');
       const c4 = document.getElementById('card-zreport-count');
+      const c5 = document.getElementById('card-report-count');
       if (c1) c1.innerText = `${purchActive.length} нови`;
       if (c2) c2.innerText = `${saleActive.length} нови`;
       if (c3) c3.innerText = `${bankActive.length} нови`;
       if (c4) c4.innerText = `${zrepActive.length} нови`;
+      if (c5) c5.innerText = `${repActive.length} нови`;
 
       const renderCardList = (items, btnColorClass) => {
         if (items.length === 0) {
@@ -3532,6 +3553,30 @@
         }).join('');
       }
 
+      // Card 5: Контролен доклад и Сверка (auto-clears into History on download)
+      if (repEl) {
+        if (repActive.length === 0) {
+          repEl.innerHTML = `<p class="text-[11px] text-slate-500 py-3 text-center bg-slate-950/40 rounded-xl border border-dashed border-slate-800">Няма нов контролен доклад.</p>`;
+        } else {
+          repEl.innerHTML = repActive.map(e => `
+            <div class="p-3 rounded-xl bg-slate-950/75 border border-indigo-500/35 flex flex-wrap items-center justify-between gap-2.5">
+              <div class="min-w-0">
+                <p class="font-bold text-white text-xs truncate" title="${e.filename}">📋 ${e.filename}</p>
+                <p class="text-[10px] text-slate-400 mt-0.5">${e.doc_count ? e.doc_count + ' проверени фактури • ' : ''}${e.created_at || ''}</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <a href="/api/exports/${e.id}/download?inline=true" target="_blank" class="px-3 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600 text-indigo-200 hover:text-white border border-indigo-500/40 text-xs font-bold flex items-center gap-1 transition-all">
+                  <span>🔍</span> Преглед
+                </a>
+                <button onclick="downloadExportById(${e.id})" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow flex items-center gap-1 transition-all active:scale-95">
+                  <span>⬇️</span> Изтегли и прибери
+                </button>
+              </div>
+            </div>
+          `).join('');
+        }
+      }
+
       if (history.length === 0) {
         histEl.innerHTML = `<p class="text-xs text-slate-500 py-3 text-center">Все още няма изтеглени файлове.</p>`;
       } else {
@@ -3544,7 +3589,9 @@
               ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[10px]">📤 Продажби</span>'
               : e.file_type === 'z_report'
                 ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">🧾 Z-отчет</span>'
-                : '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px]">📥 Покупки</span>';
+                : e.file_type === 'control_report'
+                  ? '<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px]">📋 Доклад</span>'
+                  : '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px]">📥 Покупки</span>';
           const previewBtn = e.file_type === 'z_report'
             ? `<button onclick="openExportPreview(${e.id}, '${safeName}', '${e.created_at || ''}')" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[11px] font-semibold transition-colors shrink-0">🔍 Преглед</button>`
             : '';
