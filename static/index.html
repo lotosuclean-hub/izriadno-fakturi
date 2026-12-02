@@ -1035,17 +1035,7 @@
         </button>
       </div>
 
-      <!-- Tab Switcher (Accountant vs PIN) -->
-      <div class="p-2 bg-slate-950 flex border-b border-slate-800">
-        <button id="tab-login-accountant" onclick="switchLoginTab('accountant')" class="flex-1 py-2 text-xs font-bold rounded-xl bg-indigo-600 text-white shadow transition-all">
-          💼 Кантора / Админ
-        </button>
-        <button id="tab-login-pin" onclick="switchLoginTab('pin')" class="flex-1 py-2 text-xs font-semibold rounded-xl text-slate-400 hover:text-white transition-all">
-          📱 Обект (с ПИН)
-        </button>
-      </div>
-
-      <!-- Tab 1: Username & Password Login Form -->
+      <!-- Form 1: Username & Password Login Form -->
       <form id="form-login-accountant" onsubmit="submitAccountantLogin(event)" class="p-6 space-y-4 text-xs">
         <div>
           <label class="block text-slate-300 font-medium mb-1">Потребителско име:</label>
@@ -1059,9 +1049,15 @@
         <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
           <span>🚀</span> ВЛЕЗ В ПРОФИЛА
         </button>
+
+        <div class="pt-2 border-t border-slate-800">
+          <button type="button" onclick="switchLoginTab('pin')" class="w-full py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-emerald-300 border border-slate-700 hover:border-emerald-500/40 font-semibold text-xs flex items-center justify-center gap-2 transition-all">
+            <span>📱</span> Обект (вход с ПИН код)
+          </button>
+        </div>
       </form>
 
-      <!-- Tab 2: PIN Login for Store Employees -->
+      <!-- Form 2: PIN Login for Store Employees -->
       <form id="form-login-pin" onsubmit="submitPinFormLogin(event)" class="hidden p-6 space-y-4 text-xs">
         <div class="text-center py-2">
           <p class="text-slate-300 font-medium">Въведете 4-цифрения ПИН код на обекта:</p>
@@ -1072,6 +1068,12 @@
         <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
           <span>📷</span> ОТВОРИ КАМЕРАТА НА ОБЕКТА
         </button>
+
+        <div class="pt-2 border-t border-slate-800">
+          <button type="button" onclick="switchLoginTab('accountant')" class="w-full py-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/60 font-semibold text-xs transition-all">
+            ← Обратно към вход с профил и парола
+          </button>
+        </div>
       </form>
     </div>
   </div>
@@ -1418,16 +1420,12 @@
     }
 
     function switchLoginTab(tab) {
-      if (tab === 'accountant') {
-        document.getElementById('tab-login-accountant').className = 'flex-1 py-2 text-xs font-bold rounded-xl bg-indigo-600 text-white shadow transition-all';
-        document.getElementById('tab-login-pin').className = 'flex-1 py-2 text-xs font-semibold rounded-xl text-slate-400 hover:text-white transition-all';
-        document.getElementById('form-login-accountant').classList.remove('hidden');
-        document.getElementById('form-login-pin').classList.add('hidden');
-      } else {
-        document.getElementById('tab-login-accountant').className = 'flex-1 py-2 text-xs font-semibold rounded-xl text-slate-400 hover:text-white transition-all';
-        document.getElementById('tab-login-pin').className = 'flex-1 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white shadow transition-all';
+      if (tab === 'pin') {
         document.getElementById('form-login-accountant').classList.add('hidden');
         document.getElementById('form-login-pin').classList.remove('hidden');
+      } else {
+        document.getElementById('form-login-accountant').classList.remove('hidden');
+        document.getElementById('form-login-pin').classList.add('hidden');
       }
     }
 
