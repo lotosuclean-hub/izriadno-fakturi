@@ -409,11 +409,8 @@
             </div>
 
             <div class="flex items-center gap-2">
-              <select id="acc-month-select" onchange="STATE.month = parseInt(this.value, 10); loadBatchData();" class="flex-1 bg-slate-950 border border-slate-700 text-white text-xs rounded-xl px-2.5 py-1.5 outline-none">
-                <option value="12" selected>Декември 2026 (Текущ)</option>
-                <option value="11">Ноември 2026</option>
-                <option value="10">Октомври 2026</option>
-                <option value="09">Септември 2026</option>
+              <select id="acc-month-select" onchange="onAccPeriodChange(this.value)" class="flex-1 bg-slate-950 border border-slate-700 text-white text-xs rounded-xl px-2.5 py-1.5 outline-none">
+                <option value="2026-12" selected>Декември 2026 (Текущ)</option>
               </select>
               <button onclick="toggleAccFolder()" id="acc-folder-toggle-btn" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer">
                 <span id="acc-folder-action">Отвори</span> <span id="acc-folder-arrow">▾</span>
@@ -1543,6 +1540,41 @@
       totalDocs: 0,
       documents: []
     };
+
+    const BG_MONTH_NAMES = ['', 'Януари', 'Февруари', 'Март', 'Април', 'Май', 'Юни', 'Юли', 'Август', 'Септември', 'Октомври', 'Ноември', 'Декември'];
+
+    function initDynamicMonthSelectors() {
+      const now = new Date();
+      const curY = now.getFullYear();
+      const curM = now.getMonth() + 1;
+      const mobLbl = document.getElementById('mobile-period-label');
+      if (mobLbl) mobLbl.innerText = `Период: ${BG_MONTH_NAMES[curM]} ${curY}`;
+
+      const sel = document.getElementById('acc-month-select');
+      if (sel) {
+        const opts = [];
+        for (let i = 0; i < 12; i++) {
+          const d = new Date(curY, curM - 1 - i, 1);
+          const y = d.getFullYear();
+          const m = d.getMonth() + 1;
+          const val = `${y}-${String(m).padStart(2, '0')}`;
+          const label = `${BG_MONTH_NAMES[m]} ${y}${i === 0 ? ' (Текущ)' : ''}`;
+          opts.push(`<option value="${val}" ${i === 0 ? 'selected' : ''}>${label}</option>`);
+        }
+        sel.innerHTML = opts.join('');
+      }
+    }
+
+    function onAccPeriodChange(val) {
+      if (val && val.includes('-')) {
+        const [yStr, mStr] = val.split('-');
+        STATE.year = parseInt(yStr, 10);
+        STATE.month = parseInt(mStr, 10);
+      } else {
+        STATE.month = parseInt(val, 10);
+      }
+      loadBatchData();
+    }
 
     // Mobile PIN Lock & Authentication Logic
     let enteredPin = '';
@@ -4415,6 +4447,7 @@
 
     // Initial Startup: Verify signed server session cookie (HttpOnly)
     window.addEventListener('DOMContentLoaded', async () => {
+      initDynamicMonthSelectors();
       checkMasterGatekeeper();
 
       // Check if URL contains ?pin=XXXX (e.g. sent to shop worker via Viber)
