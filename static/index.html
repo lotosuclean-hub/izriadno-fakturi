@@ -779,6 +779,59 @@
         </div>
       </div>
 
+      <!-- Admin Billing: Processed Invoices Counter & Amount Due per Firm / Accountant -->
+      <div class="bg-slate-900/90 border border-emerald-500/35 rounded-2xl p-5 shadow-xl space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span class="text-2xl">💰</span>
+            <div>
+              <h4 class="text-sm font-bold text-white uppercase tracking-wider">Брояч на обработени фактури и дължими суми</h4>
+              <p class="text-[11px] text-slate-400">Автоматичен месечен отчет колко фактури са обработени за всяка фирма и колко дължи всеки счетоводител.</p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <select id="admin-billing-period" onchange="loadAdminBilling()" class="bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-1.5 outline-none font-mono">
+              <option value="">Всички месеци</option>
+            </select>
+            <div class="flex items-center gap-1.5 bg-slate-950 border border-emerald-500/40 rounded-xl px-2.5 py-1">
+              <span class="text-[11px] text-slate-400">Цена/ф-ра:</span>
+              <input type="number" step="0.01" min="0" id="admin-billing-rate-input" value="0.50" class="w-16 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-emerald-300 text-center outline-none" />
+              <span class="text-xs font-bold text-emerald-400">€</span>
+              <button onclick="saveAdminBillingRate()" class="ml-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-all active:scale-95">
+                💾 Запази
+              </button>
+            </div>
+            <button onclick="copyAdminBillingReport()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition-colors">
+              📋 Копирай отчет
+            </button>
+          </div>
+        </div>
+
+        <!-- Totals Bar -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between">
+            <div>
+              <p class="text-[11px] text-slate-400">Общо обработени фактури (избран период)</p>
+              <p id="admin-billing-total-docs" class="text-2xl font-bold text-white font-mono mt-0.5">0 бр.</p>
+            </div>
+            <span class="text-3xl opacity-70">🧾</span>
+          </div>
+          <div class="bg-emerald-950/35 border border-emerald-500/35 rounded-xl p-3.5 flex items-center justify-between">
+            <div>
+              <p class="text-[11px] text-emerald-300 font-semibold">Обща дължима сума към Вас</p>
+              <p id="admin-billing-total-due" class="text-2xl font-black text-emerald-400 font-mono mt-0.5">0.00 €</p>
+            </div>
+            <span class="text-3xl opacity-80">💶</span>
+          </div>
+        </div>
+
+        <!-- Accountants -> Companies Breakdown -->
+        <div id="admin-billing-list" class="space-y-3">
+          <p class="text-xs text-slate-500 py-3 text-center">Зареждане на отчета...</p>
+        </div>
+      </div>
+
       <!-- Global Daily Collect & Month Close Automation Bar -->
       <div class="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-xl">
         <div class="flex items-center gap-2.5">
@@ -1552,6 +1605,7 @@
         document.getElementById('view-admin').classList.remove('hidden');
         loadAdminPackages();
         loadAdminRegistrations();
+        loadAdminBilling();
       } else if (user.role === 'accountant') {
         document.getElementById('view-accountant').classList.remove('hidden');
         if (user.company_id) STATE.companyId = user.company_id;
@@ -1813,6 +1867,158 @@
       } catch (e) {
         alert('Грешка: ' + e.message);
       }
+    }
+
+    // =========================================================
+    // ADMIN BILLING: PROCESSED INVOICE COUNTER & AMOUNT DUE
+    // =========================================================
+    let adminBillingCache = null;
+
+    async function loadAdminBilling() {
+      const listEl = document.getElementById('admin-billing-list');
+      const perSel = document.getElementById('admin-billing-period');
+      if (!listEl) return;
+
+      const periodVal = perSel ? perSel.value : '';
+      const params = new URLSearchParams();
+      if (periodVal && periodVal.includes('-')) {
+        const [yStr, mStr] = periodVal.split('-');
+        params.set('year', parseInt(yStr, 10));
+        params.set('month', parseInt(mStr, 10));
+      }
+      const qs = params.toString() ? `?${params.toString()}` : '';
+
+      try {
+        const res = await fetch(`/api/admin/billing${qs}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        adminBillingCache = data;
+
+        const rateInput = document.getElementById('admin-billing-rate-input');
+        if (rateInput && data.price_per_invoice != null) {
+          rateInput.value = Number(data.price_per_invoice).toFixed(2);
+        }
+
+        if (perSel && Array.isArray(data.available_periods)) {
+          const curVal = perSel.value;
+          const opts = ['<option value="">Всички месеци</option>'].concat(
+            data.available_periods.map(p => {
+              const [y, m] = p.split('-');
+              return `<option value="${p}">${formatMonthBg(y, m)}</option>`;
+            })
+          );
+          perSel.innerHTML = opts.join('');
+          if (curVal && data.available_periods.includes(curVal)) {
+            perSel.value = curVal;
+          }
+        }
+
+        const totalDocsEl = document.getElementById('admin-billing-total-docs');
+        const totalDueEl = document.getElementById('admin-billing-total-due');
+        if (totalDocsEl) totalDocsEl.innerText = `${data.grand_total_invoices || 0} бр.`;
+        if (totalDueEl) totalDueEl.innerText = `${Number(data.grand_total_due || 0).toFixed(2)} €`;
+
+        const accs = data.accountants || [];
+        if (accs.length === 0) {
+          listEl.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">Все още няма фирми за отчитане.</p>`;
+          return;
+        }
+
+        const rate = Number(data.price_per_invoice || 0).toFixed(2);
+        listEl.innerHTML = accs.map(acc => {
+          const accSubtitle = acc.accountant_firm
+            ? `${acc.accountant_firm} (@${acc.accountant_username})`
+            : (acc.accountant_username ? `@${acc.accountant_username}` : '');
+          const rowsHtml = (acc.companies || []).map(c => `
+            <div class="px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800/90 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="font-bold text-white">🏢 ${c.company_name}</span>
+                <span class="text-[10px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">ЕИК ${c.uic}</span>
+              </div>
+              <div class="flex items-center gap-3 shrink-0 font-mono">
+                <span class="px-2.5 py-0.5 rounded-full ${c.invoice_count > 0 ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/35' : 'bg-slate-800 text-slate-400 border border-slate-700'} font-bold text-xs">
+                  ${c.invoice_count} ф-ри
+                </span>
+                <span class="text-[11px] text-slate-500 hidden sm:inline">× ${rate} € =</span>
+                <span class="font-bold text-sm ${c.amount_due > 0 ? 'text-emerald-400' : 'text-slate-500'} min-w-[74px] text-right">
+                  ${Number(c.amount_due || 0).toFixed(2)} €
+                </span>
+              </div>
+            </div>
+          `).join('');
+
+          return `
+            <details open class="bg-slate-950/75 border border-slate-800 rounded-2xl overflow-hidden">
+              <summary class="px-4 py-3 cursor-pointer flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 hover:bg-slate-800/70 select-none">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-base">💼</span>
+                  <span class="text-xs md:text-sm font-bold text-white">${acc.accountant_name}</span>
+                  ${accSubtitle ? `<span class="text-[11px] text-slate-400">${accSubtitle}</span>` : ''}
+                </div>
+                <div class="flex items-center gap-2.5 font-mono text-xs">
+                  <span class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold">${acc.total_invoices} бр.</span>
+                  <span class="px-3 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-black">Дължимо: ${Number(acc.total_due || 0).toFixed(2)} €</span>
+                </div>
+              </summary>
+              <div class="p-3 space-y-2">${rowsHtml}</div>
+            </details>
+          `;
+        }).join('');
+      } catch (e) {
+        console.warn('Admin billing load error:', e);
+      }
+    }
+
+    async function saveAdminBillingRate() {
+      const inp = document.getElementById('admin-billing-rate-input');
+      if (!inp) return;
+      const val = parseFloat(inp.value);
+      if (isNaN(val) || val < 0) {
+        alert('Моля, въведете валидна цена (напр. 0.50).');
+        return;
+      }
+      try {
+        const res = await fetch('/api/admin/billing/rate', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ price_per_invoice: val })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          alert('✅ ' + data.message);
+          loadAdminBilling();
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при запис на цената'));
+        }
+      } catch (e) {
+        alert('Грешка: ' + e.message);
+      }
+    }
+
+    function copyAdminBillingReport() {
+      if (!adminBillingCache || !(adminBillingCache.accountants || []).length) {
+        alert('Няма данни за копиране.');
+        return;
+      }
+      const perSel = document.getElementById('admin-billing-period');
+      const perLabel = perSel && perSel.value ? perSel.options[perSel.selectedIndex].text : 'Всички месеци';
+      const rate = Number(adminBillingCache.price_per_invoice || 0).toFixed(2);
+      const lines = [
+        `💰 ОТЧЕТ ЗА ОБРАБОТЕНИ ФАКТУРИ И ДЪЛЖИМИ СУМИ (${perLabel})`,
+        `Тарифа: ${rate} € / фактура | Общо: ${adminBillingCache.grand_total_invoices} бр. | Общо дължимо: ${Number(adminBillingCache.grand_total_due || 0).toFixed(2)} €`,
+        '========================================'
+      ];
+      for (const acc of adminBillingCache.accountants) {
+        lines.push(`\n💼 ${acc.accountant_name}${acc.accountant_firm ? ' (' + acc.accountant_firm + ')' : ''} — ${acc.total_invoices} бр. | ДЪЛЖИМО: ${Number(acc.total_due || 0).toFixed(2)} €`);
+        for (const c of acc.companies) {
+          lines.push(`   • ${c.company_name} (ЕИК ${c.uic}): ${c.invoice_count} бр. × ${rate} € = ${Number(c.amount_due || 0).toFixed(2)} €`);
+        }
+      }
+      navigator.clipboard.writeText(lines.join('\n')).then(() => {
+        alert('✅ Отчетът е копиран!');
+      }).catch(() => {
+        alert('Неуспешно копиране.');
+      });
     }
 
     async function logout() {

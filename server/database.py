@@ -244,6 +244,14 @@ def init_db():
         )
     """)
 
+    # 8. App Settings (Key-Value конфигурация, напр. цена на 1 обработена фактура)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS app_settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT NOT NULL
+        )
+    """)
+
     # Safe migrations for existing databases (PostgreSQL & SQLite)
     if pg:
         c.execute("ALTER TABLE companies ADD COLUMN IF NOT EXISTS chart_of_accounts_json TEXT")
@@ -311,6 +319,10 @@ def init_db():
             c.execute("ALTER TABLE users ADD COLUMN email TEXT")
         if "approval_status" not in user_cols:
             c.execute("ALTER TABLE users ADD COLUMN approval_status TEXT DEFAULT 'approved'")
+
+    c.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'price_per_invoice'")
+    if not c.fetchone():
+        c.execute("INSERT INTO app_settings (setting_key, setting_value) VALUES ('price_per_invoice', '0.50')")
 
     # Seed initial pilot company and users if empty
     c.execute("SELECT COUNT(*) as count FROM companies")

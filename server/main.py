@@ -396,6 +396,154 @@ def admin_reject_registration(target_user_id: int, user: dict = Depends(require_
     conn.close()
     return {"success": True, "message": f"Заявката на {u['full_name']} ({u['username']}) беше отхвърлена."}
 
+class BillingRateUpdateRequest(BaseModel):
+    price_per_invoice: float
+
+@app.put("/api/admin/billing/rate")
+def admin_update_billing_rate(req: BillingRateUpdateRequest, user: dict = Depends(require_admin)):
+    if req.price_per_invoice < 0 or req.price_per_invoice > 1000:
+        raise HTTPException(status_code=400, detail="Невалидна цена за обработка.")
+    rate_str = f"{req.price_per_invoice:.2f}"
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT setting_key FROM app_settings WHERE setting_key = 'price_per_invoice'")
+    if c.fetchone():
+        c.execute("UPDATE app_settings SET setting_value = ? WHERE setting_key = 'price_per_invoice'", (rate_str,))
+    else:
+        c.execute("INSERT INTO app_settings (setting_key, setting_value) VALUES ('price_per_invoice', ?)", (rate_str,))
+    conn.commit()
+    conn.close()
+    return {"success": True, "price_per_invoice": float(rate_str), "message": f"Цената за 1 обработена фактура е обновена на {rate_str} €!"}
+
+@app.get("/api/admin/billing")
+def admin_get_billing_report(
+    year: Optional[int] = None,
+    month: Optional[int] = None,
+    user: dict = Depends(require_admin),
+):
+    """
+    Месечен брояч на обработените фактури по фирми и счетоводители + изчисление на дължимата сума към администратора.
+    """
+    conn = get_connection()
+    c = conn.cursor()
+
+    # 1. Read configured rate per processed invoice
+    c.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'price_per_invoice'")
+    row_rate = c.fetchone()
+    price_per_invoice = float(row_rate["setting_value"]) if row_rate else 0.50
+
+    # 2. Available periods across batches/documents/packages
+    c.execute("""
+        SELECT DISTINCT year, month FROM batches
+        ORDER BY year DESC, month DESC
+    """)
+    available_periods = [f"{r['year']}-{int(r['month']):02d}" for r in c.fetchall()]
+
+    # 3. Fetch all companies + their accountant
+    c.execute("""
+        SELECT comp.id, comp.name, comp.uic, comp.accountant_user_id,
+               COALESCE(u.full_name, 'Неразпределен счетоводител') as accountant_name,
+               COALESCE(u.firm_name, '') as accountant_firm,
+               COALESCE(u.username, '') as accountant_username
+        FROM companies comp
+        LEFT JOIN users u ON comp.accountant_user_id = u.id
+        ORDER BY accountant_name ASC, comp.name ASC
+    """)
+    companies = [dict(r) for r in c.fetchall()]
+
+    # 4. Count unique archived (processed) invoices per company for the selected period
+    doc_q = """
+        SELECT d.id, d.company_id, d.location_id, d.detected_partner, d.detected_invoice_num
+        FROM documents d
+        JOIN batches b ON d.batch_id = b.id
+        WHERE COALESCE(d.is_archived, 0) = 1
+    """
+    doc_params = []
+    if year:
+        doc_q += " AND b.year = ?"
+        doc_params.append(year)
+    if month:
+        doc_q += " AND b.month = ?"
+        doc_params.append(month)
+    c.execute(doc_q, doc_params)
+    archived_rows = [dict(r) for r in c.fetchall()]
+
+    unique_by_comp = {}
+    for r in archived_rows:
+        cid = r["company_id"]
+        partner = (r.get("detected_partner") or "").strip().upper()
+        inv_num = (r.get("detected_invoice_num") or "").strip().upper()
+        key = (r["location_id"], partner, inv_num) if inv_num else ("doc", r["id"])
+        unique_by_comp.setdefault(cid, set()).add(key)
+
+    # 5. Fallback for older completed packages created before Digital Archive existed
+    pkg_q = """
+        SELECT company_id, COALESCE(SUM(doc_count), 0) as completed_docs
+        FROM packages
+        WHERE status = 'completed'
+    """
+    pkg_params = []
+    if year:
+        pkg_q += " AND year = ?"
+        pkg_params.append(year)
+    if month:
+        pkg_q += " AND month = ?"
+        pkg_params.append(month)
+    pkg_q += " GROUP BY company_id"
+    c.execute(pkg_q, pkg_params)
+    completed_pkg_docs = {r["company_id"]: int(r["completed_docs"] or 0) for r in c.fetchall()}
+    conn.close()
+
+    # 6. Group by Accountant -> Companies
+    by_accountant = {}
+    grand_total_invoices = 0
+    grand_total_due = 0.0
+
+    for comp in companies:
+        cid = comp["id"]
+        arc_cnt = len(unique_by_comp.get(cid, set()))
+        inv_count = arc_cnt if arc_cnt > 0 else completed_pkg_docs.get(cid, 0)
+        amount_due = round(inv_count * price_per_invoice, 2)
+
+        acc_key = comp["accountant_user_id"] or 0
+        if acc_key not in by_accountant:
+            by_accountant[acc_key] = {
+                "accountant_id": comp["accountant_user_id"],
+                "accountant_name": comp["accountant_name"],
+                "accountant_firm": comp["accountant_firm"],
+                "accountant_username": comp["accountant_username"],
+                "total_invoices": 0,
+                "total_due": 0.0,
+                "companies": [],
+            }
+
+        by_accountant[acc_key]["companies"].append({
+            "company_id": cid,
+            "company_name": comp["name"],
+            "uic": comp["uic"],
+            "invoice_count": inv_count,
+            "amount_due": amount_due,
+        })
+        by_accountant[acc_key]["total_invoices"] += inv_count
+        by_accountant[acc_key]["total_due"] = round(by_accountant[acc_key]["total_due"] + amount_due, 2)
+        grand_total_invoices += inv_count
+        grand_total_due = round(grand_total_due + amount_due, 2)
+
+    accountants_list = sorted(
+        by_accountant.values(),
+        key=lambda a: (-a["total_invoices"], a["accountant_name"].lower())
+    )
+
+    return {
+        "year": year,
+        "month": month,
+        "price_per_invoice": price_per_invoice,
+        "available_periods": available_periods,
+        "grand_total_invoices": grand_total_invoices,
+        "grand_total_due": grand_total_due,
+        "accountants": accountants_list,
+    }
+
 # ----------------- Company & Location Endpoints -----------------
 @app.get("/api/companies")
 def get_companies(accountant_id: Optional[int] = None, user: dict = Depends(require_user)):
