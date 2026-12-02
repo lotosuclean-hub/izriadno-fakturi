@@ -155,8 +155,30 @@ def cmd_push(server: str):
         doc_count = manifest.get("doc_count", 0)
 
         all_ok = True
+        # Load company chart of accounts if present for mandatory Pre-Upload XLS audit
+        coa = None
+        rel_path_check = os.path.relpath(root, DIR_READY)
+        coa_path = os.path.join(DIR_INBOX, rel_path_check, "smetkoplan.json")
+        if os.path.exists(coa_path):
+            try:
+                with open(coa_path, "r", encoding="utf-8") as cf:
+                    coa = json.load(cf)
+            except Exception:
+                coa = None
+
         for fname in result_files:
             fpath = os.path.join(root, fname)
+            # Mandatory Pre-Upload Audit for every Microinvest .xls file!
+            if fname.lower().endswith(".xls"):
+                import engine
+                audit = engine.audit_microinvest_xls(fpath, chart_of_accounts=coa)
+                if not audit["ok"]:
+                    print(f"[BLOCKED BY AUDIT] {fname} НЕ е качен заради грешки:")
+                    for err in audit["errors"][:10]:
+                        print(f"   - {err}")
+                    all_ok = False
+                    continue
+
             with open(fpath, "rb") as fp:
                 file_bytes = fp.read()
 

@@ -568,6 +568,76 @@ def save_as_model_xls(rows, output_path):
     wb.save(output_path)
 
 
+def audit_microinvest_xls(xls_path: str, chart_of_accounts: list = None) -> dict:
+    """
+    Задължителна насрещна проверка на готовия Microinvest .xls файл ПРЕДИ качване към счетоводителя:
+      1. Проверява листовете 'Операции' и 'Настройка Операции' + 'Краен ред'.
+      2. Проверява всяка сметка дали съществува в сметкоплана и дали НЕ е родителска с подсметки.
+      3. Проверява материалния формат (qty|price) за 304/* и валутния формат (sum|1|1) за 509/*.
+      4. Блокира запетаи вместо точки в сумите и празни дати.
+    """
+    import xlrd
+
+    errors = []
+    warnings = []
+    if not os.path.exists(xls_path):
+        return {"ok": False, "errors": [f"Файлът не съществува: {xls_path}"], "warnings": [], "rows": 0}
+
+    wb = xlrd.open_workbook(xls_path)
+    if "Операции" not in wb.sheet_names() or "Настройка Операции" not in wb.sheet_names():
+        return {"ok": False, "errors": ["Липсва лист 'Операции' или 'Настройка Операции'"], "warnings": [], "rows": 0}
+
+    sh = wb.sheet_by_name("Операции")
+    cfg = wb.sheet_by_name("Настройка Операции")
+
+    expected_end = int(cfg.cell_value(3, 1)) if cfg.nrows > 3 else -1
+    if expected_end != sh.nrows:
+        errors.append(f"Краен ред в 'Настройка Операции' ({expected_end}) не съвпада с редовете ({sh.nrows})")
+
+    valid_accs = set()
+    parent_accs = set()
+    if chart_of_accounts:
+        for item in chart_of_accounts:
+            code = str(item.get("code") if isinstance(item, dict) else item).strip()
+            if code:
+                valid_accs.add(code)
+        for a in valid_accs:
+            parts = a.split("/")
+            for i in range(1, len(parts)):
+                parent_accs.add("/".join(parts[:i]))
+
+    for r in range(1, sh.nrows):
+        sum_s = str(sh.cell_value(r, 0)).strip()
+        acc_s = str(sh.cell_value(r, 1)).strip()
+        dt_val = sh.cell_value(r, 2)
+
+        if not sum_s:
+            errors.append(f"Ред {r+1}: Празна сума")
+        if "," in sum_s:
+            errors.append(f"Ред {r+1}: Запетая вместо точка в сумата ({sum_s})")
+        if not acc_s or "-" not in acc_s:
+            errors.append(f"Ред {r+1}: Невалидна сметна кореспонденция ({acc_s})")
+        if dt_val in ("", None):
+            errors.append(f"Ред {r+1}: Липсва дата")
+
+        if valid_accs and acc_s:
+            for p in re.split(r"[-;]", acc_s):
+                code = p.strip().rstrip("%")
+                if not code:
+                    continue
+                if code not in valid_accs:
+                    errors.append(f"Ред {r+1}: Сметка '{code}' не съществува в сметкоплана ({acc_s})")
+                if code in parent_accs:
+                    errors.append(f"Ред {r+1}: Сметка '{code}' е родителска с подсметки ({acc_s})")
+
+        if "304/" in acc_s and "(" not in sum_s:
+            errors.append(f"Ред {r+1}: Материална сметка {acc_s} без (кол|цена) в сумата: {sum_s}")
+        if "509/" in acc_s and "|1|1)" not in sum_s:
+            errors.append(f"Ред {r+1}: Валутна сметка {acc_s} без (сума|1|1) в сумата: {sum_s}")
+
+    return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings, "rows": max(0, sh.nrows - 1)}
+
+
 # =========================================================================
 # COMPANY ACCOUNTING MEMORY (Trained from Microinvest 401 & 411 Registers)
 # =========================================================================
