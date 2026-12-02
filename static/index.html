@@ -109,12 +109,12 @@
 
     <!-- Right Controls: Lock & User Profile -->
     <div class="flex items-center gap-2">
-      <button onclick="lockMasterGatekeeper()" class="text-xs px-2.5 py-1.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 transition-colors" title="Заключи системата (ПИН: 8027)">
+      <button onclick="lockMasterGatekeeper()" class="text-xs px-2.5 py-1.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 transition-colors" title="Заключи системата">
         <span>🔒</span>
       </button>
 
       <!-- Logged In State (Shows only when logged in) -->
-      <div id="nav-user-actions" class="hidden flex items-center gap-3">
+      <div id="nav-user-actions" class="hidden flex items-center gap-2 sm:gap-3">
         <div class="flex items-center gap-2 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
           <span id="nav-user-icon" class="text-sm">👤</span>
           <div>
@@ -122,6 +122,9 @@
             <span id="nav-user-role" class="text-[10px] text-slate-400">Кантора „Експерт“</span>
           </div>
         </div>
+        <button id="btn-change-password" onclick="openChangePasswordModal()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors" title="Смяна на парола">
+          <span>🔑</span> <span class="hidden sm:inline">Парола</span>
+        </button>
         <button onclick="logout()" class="px-3 py-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1 transition-colors" title="Изход от профила">
           <span>🚪</span> Изход
         </button>
@@ -1101,6 +1104,45 @@
   </div>
 
   <!-- ========================================== -->
+  <!-- MODAL: CHANGE PASSWORD                     -->
+  <!-- ========================================== -->
+  <div id="modal-change-password" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+      <div class="px-6 py-4 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="text-xl">🔑</span>
+          <div>
+            <h3 class="text-base font-bold text-white">Смяна на парола</h3>
+            <p class="text-[11px] text-slate-400">Новата парола се записва криптирана в базата данни</p>
+          </div>
+        </div>
+        <button onclick="closeChangePasswordModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">
+          ✕
+        </button>
+      </div>
+
+      <form onsubmit="submitChangePassword(event)" class="p-6 space-y-4 text-xs">
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">Текуща парола:</label>
+          <input type="password" id="pwd-current" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">Нова парола (мин. 6 символа):</label>
+          <input type="password" id="pwd-new" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">Повтори новата парола:</label>
+          <input type="password" id="pwd-confirm" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-110 text-white font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95">
+          <span>💾</span> ЗАПАЗИ НОВАТА ПАРОЛА
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
   <!-- MODAL: DOCUMENT PHOTO PREVIEW (LIGHTBOX)   -->
   <!-- ========================================== -->
   <div id="modal-view-document" class="hidden fixed inset-0 z-[100] bg-black/92 backdrop-blur-md flex flex-col items-center justify-center p-2 md:p-4" onclick="closeDocPreviewDirect()">
@@ -1377,6 +1419,14 @@
       // Update Nav Header
       document.getElementById('nav-user-actions').classList.remove('hidden');
       document.getElementById('nav-user-name').innerText = user.full_name || user.username;
+      const pwdBtn = document.getElementById('btn-change-password');
+      if (pwdBtn) {
+        if (user.role === 'admin' || user.role === 'accountant') {
+          pwdBtn.classList.remove('hidden');
+        } else {
+          pwdBtn.classList.add('hidden');
+        }
+      }
       
       if (user.role === 'admin') {
         document.getElementById('nav-user-role').innerText = '🛡️ Администратор';
@@ -1397,6 +1447,51 @@
         if (user.location_id) STATE.locationId = user.location_id;
         unlockMobileScreen(user.location_name || user.username, user.company_name || 'ЛОТОС Ю ЕООД');
         loadBatchData();
+      }
+    }
+
+    function openChangePasswordModal() {
+      const m = document.getElementById('modal-change-password');
+      if (m) m.classList.remove('hidden');
+      ['pwd-current', 'pwd-new', 'pwd-confirm'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+    }
+
+    function closeChangePasswordModal() {
+      const m = document.getElementById('modal-change-password');
+      if (m) m.classList.add('hidden');
+    }
+
+    async function submitChangePassword(e) {
+      e.preventDefault();
+      const cur = document.getElementById('pwd-current').value;
+      const nw = document.getElementById('pwd-new').value;
+      const cf = document.getElementById('pwd-confirm').value;
+      if (nw !== cf) {
+        alert('Двете нови пароли не съвпадат!');
+        return;
+      }
+      if (nw.length < 6) {
+        alert('Новата парола трябва да е поне 6 символа.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ current_password: cur, new_password: nw })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          alert('✅ ' + (data.message || 'Паролата беше променена успешно!'));
+          closeChangePasswordModal();
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при смяна на паролата'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
       }
     }
 

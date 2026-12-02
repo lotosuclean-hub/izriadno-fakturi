@@ -228,6 +228,34 @@ def auth_logout(response: Response):
     clear_session_cookie(response)
     return {"success": True}
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+@app.post("/api/auth/change-password")
+def change_password(req: ChangePasswordRequest, user: dict = Depends(require_user)):
+    if user.get("role") not in ("admin", "accountant") or not user.get("id"):
+        raise HTTPException(status_code=403, detail="Само администратор или счетоводител може да сменя парола.")
+    new_pwd = (req.new_password or "").strip()
+    if len(new_pwd) < 6:
+        raise HTTPException(status_code=400, detail="Новата парола трябва да е поне 6 символа.")
+
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, password_hash FROM users WHERE id = ?", (user["id"],))
+    db_user = c.fetchone()
+    if not db_user:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Потребителят не е намерен.")
+    if db_user["password_hash"] != hash_password(req.current_password):
+        conn.close()
+        raise HTTPException(status_code=400, detail="Текущата парола е грешна.")
+
+    c.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_pwd), user["id"]))
+    conn.commit()
+    conn.close()
+    return {"success": True, "message": "Паролата беше променена успешно!"}
+
 # ----------------- Company & Location Endpoints -----------------
 @app.get("/api/companies")
 def get_companies(accountant_id: Optional[int] = None, user: dict = Depends(require_user)):
