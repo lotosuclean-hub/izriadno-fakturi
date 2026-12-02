@@ -1149,10 +1149,10 @@
     <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
       <div class="px-6 py-4 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
         <div class="flex items-center gap-2.5">
-          <span class="text-xl">⚙️</span>
+          <span id="prof-modal-icon" class="text-xl">⚙️</span>
           <div>
-            <h3 class="text-base font-bold text-white">Моят профил</h3>
-            <p class="text-[11px] text-slate-400">Данни на счетоводителя / кантората и смяна на парола</p>
+            <h3 id="prof-modal-title" class="text-base font-bold text-white">Моят профил</h3>
+            <p id="prof-modal-subtitle" class="text-[11px] text-slate-400">Данни на профила и смяна на парола</p>
           </div>
         </div>
         <button onclick="closeUserProfileModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 flex items-center justify-center text-sm font-bold transition-colors">
@@ -1161,8 +1161,31 @@
       </div>
 
       <div class="p-6 overflow-y-auto space-y-6 text-xs">
-        <!-- Section 1: Profile & Accounting Firm Details -->
-        <form onsubmit="submitProfileUpdate(event)" class="space-y-3">
+        <!-- Section 1A: ADMIN ONLY (Glaven Administrator — Change Login Username) -->
+        <form id="prof-section-admin" onsubmit="submitAdminUsernameUpdate(event)" class="hidden space-y-3">
+          <h4 class="font-bold text-sm text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
+            <span>🛡️</span> Главен Администратор — вход в системата
+          </h4>
+          <p class="text-[11px] text-slate-400">
+            Текущо потребителско име за вход: <span id="prof-admin-current-username" class="font-mono font-bold text-indigo-300">admin</span>
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">Ново потребителско име за вход:</label>
+              <input type="text" id="prof-admin-new-username" required minlength="3" placeholder="напр. lotos_admin" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
+            </div>
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">Текуща парола (за потвърждение):</label>
+              <input type="password" id="prof-admin-uname-pwd" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-white outline-none focus:border-indigo-500" />
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow flex items-center justify-center gap-2 transition-all active:scale-95">
+            <span>💾</span> СМЕНИ ПОТРЕБИТЕЛСКОТО ИМЕ
+          </button>
+        </form>
+
+        <!-- Section 1B: ACCOUNTANT ONLY (Profile & Accounting Firm Details) -->
+        <form id="prof-section-accountant" onsubmit="submitProfileUpdate(event)" class="space-y-3">
           <h4 class="font-bold text-sm text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
             <span>📋</span> Данни на счетоводителя / кантората
           </h4>
@@ -1500,7 +1523,8 @@
         gearIcon.classList.toggle('hidden', !canEditProfile);
       }
       if (user.role === 'admin') {
-        document.getElementById('nav-user-role').innerText = user.firm_name ? `🛡️ ${user.firm_name}` : '🛡️ Администратор';
+        document.getElementById('nav-user-name').innerText = 'Главен Администратор';
+        document.getElementById('nav-user-role').innerText = `🛡️ Вход: ${user.username}`;
         document.getElementById('nav-user-icon').innerText = '🛡️';
       } else if (user.role === 'accountant') {
         document.getElementById('nav-user-role').innerText = user.firm_name ? `💼 ${user.firm_name}` : '💼 Счетоводител';
@@ -1548,11 +1572,37 @@
       const m = document.getElementById('modal-user-profile');
       if (m) m.classList.remove('hidden');
 
-      // Clear password fields
-      ['pwd-current', 'pwd-new', 'pwd-confirm'].forEach(id => {
+      // Clear password & admin username inputs
+      ['pwd-current', 'pwd-new', 'pwd-confirm', 'prof-admin-uname-pwd'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
+
+      const isAdmin = currentUser.role === 'admin';
+      const secAdmin = document.getElementById('prof-section-admin');
+      const secAcc = document.getElementById('prof-section-accountant');
+      const titleEl = document.getElementById('prof-modal-title');
+      const subEl = document.getElementById('prof-modal-subtitle');
+      const iconEl = document.getElementById('prof-modal-icon');
+
+      if (isAdmin) {
+        if (secAdmin) secAdmin.classList.remove('hidden');
+        if (secAcc) secAcc.classList.add('hidden');
+        if (iconEl) iconEl.innerText = '🛡️';
+        if (titleEl) titleEl.innerText = 'Главен Администратор';
+        if (subEl) subEl.innerText = 'Смяна на потребителско име за вход и парола';
+        const curU = document.getElementById('prof-admin-current-username');
+        const newU = document.getElementById('prof-admin-new-username');
+        if (curU) curU.innerText = currentUser.username || 'admin';
+        if (newU) newU.value = currentUser.username || '';
+        return;
+      }
+
+      if (secAdmin) secAdmin.classList.add('hidden');
+      if (secAcc) secAcc.classList.remove('hidden');
+      if (iconEl) iconEl.innerText = '⚙️';
+      if (titleEl) titleEl.innerText = 'Моят профил';
+      if (subEl) subEl.innerText = 'Данни на счетоводителя / кантората и смяна на парола';
 
       // Pre-fill from currentUser, then refresh fresh copy from server
       document.getElementById('prof-full-name').value = currentUser.full_name || '';
@@ -1574,6 +1624,39 @@
           }
         }
       } catch (e) {}
+    }
+
+    async function submitAdminUsernameUpdate(e) {
+      e.preventDefault();
+      const newU = document.getElementById('prof-admin-new-username').value.trim();
+      const curPwd = document.getElementById('prof-admin-uname-pwd').value;
+      if (newU.length < 3 || newU.includes(' ')) {
+        alert('Потребителското име трябва да е поне 3 символа без интервали.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/auth/change-username', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ current_password: curPwd, new_username: newU })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          currentUser = data.user;
+          try {
+            localStorage.setItem('izriadno_user_session', JSON.stringify(currentUser));
+          } catch (err) {}
+          updateNavUserHeader(currentUser);
+          const curU = document.getElementById('prof-admin-current-username');
+          if (curU) curU.innerText = currentUser.username;
+          document.getElementById('prof-admin-uname-pwd').value = '';
+          alert('✅ ' + (data.message || 'Потребителското име беше променено!'));
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при смяна на потребителското име'));
+        }
+      } catch (err) {
+        alert('Грешка при връзка със сървъра: ' + err.message);
+      }
     }
 
     function closeUserProfileModal() {

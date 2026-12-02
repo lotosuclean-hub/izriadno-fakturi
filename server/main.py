@@ -266,6 +266,43 @@ def change_password(req: ChangePasswordRequest, user: dict = Depends(require_use
     conn.close()
     return {"success": True, "message": "Паролата беше променена успешно!"}
 
+class ChangeUsernameRequest(BaseModel):
+    current_password: str
+    new_username: str
+
+@app.post("/api/auth/change-username")
+def change_username(req: ChangeUsernameRequest, request: Request, response: Response, user: dict = Depends(require_user)):
+    if user.get("role") != "admin" or not user.get("id"):
+        raise HTTPException(status_code=403, detail="Само главният администратор може да сменя потребителското си име.")
+    new_uname = (req.new_username or "").strip()
+    if len(new_uname) < 3 or " " in new_uname:
+        raise HTTPException(status_code=400, detail="Потребителското име трябва да е поне 3 символа без интервали.")
+
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, username, password_hash FROM users WHERE id = ?", (user["id"],))
+    db_user = c.fetchone()
+    if not db_user:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Потребителят не е намерен.")
+    if db_user["password_hash"] != hash_password(req.current_password):
+        conn.close()
+        raise HTTPException(status_code=400, detail="Текущата парола е грешна.")
+
+    c.execute("SELECT id FROM users WHERE username = ? AND id != ?", (new_uname, user["id"]))
+    if c.fetchone():
+        conn.close()
+        raise HTTPException(status_code=400, detail="Това потребителско име вече е заето.")
+
+    c.execute("UPDATE users SET username = ? WHERE id = ?", (new_uname, user["id"]))
+    conn.commit()
+    conn.close()
+
+    updated_user = dict(user)
+    updated_user["username"] = new_uname
+    set_session_cookie(response, updated_user, request)
+    return {"success": True, "message": f"Потребителското име за вход беше променено на „{new_uname}“!", "user": updated_user}
+
 @app.get("/api/auth/profile")
 def get_my_profile(user: dict = Depends(require_user)):
     if user.get("role") not in ("admin", "accountant") or not user.get("id"):
