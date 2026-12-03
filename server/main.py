@@ -789,6 +789,19 @@ def get_company(company_id: int, user: dict = Depends(require_user)):
     d.pop("chart_of_accounts_json", None)
     return {"company": d}
 
+def _resolve_doc_year_month(detected_date: Optional[str], fallback_year: int, fallback_month: int) -> tuple:
+    """Връща (year, month) по реалната дата на фактурата (DD.MM.YYYY или YYYY-MM-DD), вместо по месеца на качване."""
+    import re
+    s = (detected_date or "").strip()
+    m = re.match(r"^(\d{2})\.(\d{2})\.(\d{4})$", s)
+    if m:
+        return int(m.group(3)), int(m.group(2))
+    m2 = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
+    if m2:
+        return int(m2.group(1)), int(m2.group(2))
+    return int(fallback_year), int(fallback_month)
+
+
 @app.get("/api/companies/{company_id}/archive")
 def get_company_archive(
     company_id: int,
@@ -796,7 +809,7 @@ def get_company_archive(
     q: Optional[str] = None,
     user: dict = Depends(require_user)
 ):
-    """Дигитален Архив на обработените и преименувани фактури за фирмата (с подпапки и търсене)."""
+    """Дигитален Архив на обработените и преименувани фактури за фирмата (подредени по реалния месец на фактурата)."""
     conn = get_connection()
     verify_company_access(user, company_id, conn)
     c = conn.cursor()
@@ -818,7 +831,15 @@ def get_company_archive(
         params.append(location_id)
     query += " ORDER BY COALESCE(d.archived_at, d.uploaded_at) DESC, d.id DESC"
     c.execute(query, params)
-    rows = [dict(r) for r in c.fetchall()]
+    rows = []
+    for raw in c.fetchall():
+        r = dict(raw)
+        eff_y, eff_m = _resolve_doc_year_month(r.get("detected_date"), r["year"], r["month"])
+        r["batch_year"] = r["year"]
+        r["batch_month"] = r["month"]
+        r["year"] = eff_y
+        r["month"] = eff_m
+        rows.append(r)
     conn.close()
 
     if q and q.strip():
@@ -1804,16 +1825,7 @@ def get_company_invoice_counter(
     verify_company_access(user, company_id, conn)
     c = conn.cursor()
 
-    # Available periods for this company's archived invoices
-    c.execute("""
-        SELECT DISTINCT b.year, b.month
-        FROM documents d
-        JOIN batches b ON d.batch_id = b.id
-        WHERE d.company_id = ? AND COALESCE(d.is_archived, 0) = 1
-        ORDER BY b.year DESC, b.month DESC
-    """, (company_id,))
-    available_periods = [f"{r['year']}-{int(r['month']):02d}" for r in c.fetchall()]
-
+    # Fetch archived documents and group/filter strictly by real invoice date (fallback: batch period)
     query = """
         SELECT d.id, d.location_id, d.original_name, d.archived_name, d.file_size, d.mime_type,
                d.detected_partner, d.detected_invoice_num, d.detected_date, d.detected_amount,
@@ -1828,12 +1840,6 @@ def get_company_invoice_counter(
     if location_id:
         query += " AND d.location_id = ?"
         params.append(location_id)
-    if year:
-        query += " AND b.year = ?"
-        params.append(year)
-    if month:
-        query += " AND b.month = ?"
-        params.append(month)
     if q and q.strip():
         like = f"%{q.strip()}%"
         query += """ AND (
@@ -1846,8 +1852,22 @@ def get_company_invoice_counter(
 
     query += " ORDER BY COALESCE(d.detected_date, '') ASC, d.id ASC"
     c.execute(query, params)
-    rows = [dict(r) for r in c.fetchall()]
+    all_rows = []
+    period_set = set()
+    for raw in c.fetchall():
+        r = dict(raw)
+        eff_y, eff_m = _resolve_doc_year_month(r.get("detected_date"), r["year"], r["month"])
+        r["year"] = eff_y
+        r["month"] = eff_m
+        period_set.add(f"{eff_y}-{eff_m:02d}")
+        all_rows.append(r)
     conn.close()
+
+    available_periods = sorted(period_set, reverse=True)
+    rows = [
+        r for r in all_rows
+        if (not year or r["year"] == year) and (not month or r["month"] == month)
+    ]
 
     # Deduplicate multi-page invoices by (location_id, partner, invoice_num)
     unique_invoices = {}
