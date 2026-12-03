@@ -236,7 +236,7 @@ def cmd_push(server: str):
     if not uploaded_any:
         print("Няма нови готови .xls файлове за качване в папка gotovi\\.")
 
-def archive_document(server: str, doc_id: int, partner: str, doc_num: str, date_str: str, amount: float = None, page_num: int = None) -> dict:
+def archive_document(server: str, doc_id: int, partner: str, doc_num: str, date_str: str, amount: float = None, page_num: int = None, doc_category: str = None) -> dict:
     """Преименува обработената фактура и я премества от общата папка в Дигиталния Архив на фирмата."""
     url = f"{server.rstrip('/')}/api/admin/documents/{doc_id}/archive"
     body = json.dumps({
@@ -245,6 +245,7 @@ def archive_document(server: str, doc_id: int, partner: str, doc_num: str, date_
         "detected_date": date_str,
         "detected_amount": amount,
         "page_num": page_num,
+        "doc_category": doc_category,
     }).encode("utf-8")
     req = urllib.request.Request(
         url,

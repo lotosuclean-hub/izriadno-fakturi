@@ -818,6 +818,7 @@ def get_company_archive(
                d.original_name, d.archived_name, d.file_size, d.mime_type,
                d.detected_partner, d.detected_invoice_num, d.detected_date, d.detected_amount,
                d.uploaded_at, d.archived_at,
+               COALESCE(d.doc_category, 'purchase') as doc_category,
                b.year, b.month,
                l.name as location_name, l.code as location_code
         FROM documents d
@@ -839,6 +840,10 @@ def get_company_archive(
         r["batch_month"] = r["month"]
         r["year"] = eff_y
         r["month"] = eff_m
+        cat = (r.get("doc_category") or "purchase").strip()
+        if cat == "purchase" and r.get("detected_amount") is not None and float(r["detected_amount"]) < 0:
+            cat = "credit_note"
+        r["doc_category"] = cat
         rows.append(r)
     conn.close()
 
@@ -1768,6 +1773,10 @@ class ArchiveDocumentRequest(BaseModel):
     detected_date: str
     detected_amount: Optional[float] = None
     page_num: Optional[int] = None
+    doc_category: Optional[str] = None  # 'purchase' | 'sale' | 'credit_note'
+
+class UpdateDocumentCategoryRequest(BaseModel):
+    doc_category: str  # 'purchase' | 'sale' | 'credit_note'
 
 @app.post("/api/admin/documents/{doc_id}/archive")
 def admin_archive_document(doc_id: int, req: ArchiveDocumentRequest, user: dict = Depends(require_admin)):
@@ -1792,6 +1801,10 @@ def admin_archive_document(doc_id: int, req: ArchiveDocumentRequest, user: dict 
     page_part = f"_стр{req.page_num}" if req.page_num else ""
     archived_name = f"{iso_date}__{safe_partner}__№{safe_num}{amt_part}{page_part}{ext}"
 
+    cat = (req.doc_category or "").strip().lower()
+    if cat not in ("purchase", "sale", "credit_note"):
+        cat = "credit_note" if (req.detected_amount is not None and req.detected_amount < 0) else "purchase"
+
     now_str = now_bg_str()
     c.execute("""
         UPDATE documents
@@ -1801,12 +1814,26 @@ def admin_archive_document(doc_id: int, req: ArchiveDocumentRequest, user: dict 
             detected_invoice_num = ?,
             detected_date = ?,
             detected_amount = ?,
-            archived_at = ?
+            archived_at = ?,
+            doc_category = ?
         WHERE id = ?
-    """, (archived_name, req.detected_partner.strip(), req.detected_invoice_num.strip(), d_str, req.detected_amount, now_str, doc_id))
+    """, (archived_name, req.detected_partner.strip(), req.detected_invoice_num.strip(), d_str, req.detected_amount, now_str, cat, doc_id))
     conn.commit()
     conn.close()
-    return {"success": True, "doc_id": doc_id, "archived_name": archived_name}
+    return {"success": True, "doc_id": doc_id, "archived_name": archived_name, "doc_category": cat}
+
+@app.patch("/api/admin/documents/{doc_id}/category")
+def admin_update_document_category(doc_id: int, req: UpdateDocumentCategoryRequest, user: dict = Depends(require_admin)):
+    """Обновява категорията на архивиран документ (purchase / sale / credit_note)."""
+    cat = (req.doc_category or "").strip().lower()
+    if cat not in ("purchase", "sale", "credit_note"):
+        raise HTTPException(status_code=400, detail="Невалидна категория (purchase, sale, credit_note)")
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("UPDATE documents SET doc_category = ? WHERE id = ?", (cat, doc_id))
+    conn.commit()
+    conn.close()
+    return {"success": True, "doc_id": doc_id, "doc_category": cat}
 
 @app.get("/api/companies/{company_id}/counter")
 def get_company_invoice_counter(
@@ -1829,7 +1856,8 @@ def get_company_invoice_counter(
     query = """
         SELECT d.id, d.location_id, d.original_name, d.archived_name, d.file_size, d.mime_type,
                d.detected_partner, d.detected_invoice_num, d.detected_date, d.detected_amount,
-               d.archived_at, b.year, b.month,
+               d.archived_at, COALESCE(d.doc_category, 'purchase') as doc_category,
+               b.year, b.month,
                loc.name as location_name, loc.code as location_code
         FROM documents d
         JOIN batches b ON d.batch_id = b.id
@@ -1880,12 +1908,16 @@ def get_company_invoice_counter(
             key = ("single", r["id"])
 
         if key not in unique_invoices:
+            cat = (r.get("doc_category") or "purchase").strip()
+            if cat == "purchase" and r.get("detected_amount") is not None and float(r["detected_amount"]) < 0:
+                cat = "credit_note"
             unique_invoices[key] = {
                 "doc_id": r["id"],
                 "partner": partner,
                 "invoice_num": inv_num or f"#{r['id']}",
                 "date": r.get("detected_date") or "",
                 "amount": float(r["detected_amount"]) if r.get("detected_amount") is not None else None,
+                "doc_category": cat,
                 "pages": 1,
                 "location_id": r["location_id"],
                 "location_name": r.get("location_name") or "",

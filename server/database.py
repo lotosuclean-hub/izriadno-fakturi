@@ -202,6 +202,7 @@ def init_db():
             archived_name TEXT,
             detected_date TEXT,
             archived_at {dt_type},
+            doc_category TEXT DEFAULT 'purchase',
             FOREIGN KEY (batch_id) REFERENCES batches(id),
             FOREIGN KEY (company_id) REFERENCES companies(id),
             FOREIGN KEY (location_id) REFERENCES locations(id)
@@ -265,6 +266,7 @@ def init_db():
         c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS archived_name TEXT")
         c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS detected_date TEXT")
         c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP")
+        c.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS doc_category TEXT DEFAULT 'purchase'")
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS firm_name TEXT")
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS uic TEXT")
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT")
@@ -299,6 +301,8 @@ def init_db():
             c.execute("ALTER TABLE documents ADD COLUMN detected_date TEXT")
         if "archived_at" not in doc_cols:
             c.execute("ALTER TABLE documents ADD COLUMN archived_at DATETIME")
+        if "doc_category" not in doc_cols:
+            c.execute("ALTER TABLE documents ADD COLUMN doc_category TEXT DEFAULT 'purchase'")
 
         c.execute("PRAGMA table_info(export_files)")
         exp_cols = [row["name"] for row in c.fetchall()]

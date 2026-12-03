@@ -675,6 +675,14 @@
             </button>
           </div>
 
+          <!-- Compact Category Filter Pills (Всички / Покупки / Продажби / Кредитни) -->
+          <div id="archive-cat-pills" class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button type="button" onclick="setArchiveCategory('all')" data-cat="all" class="archive-cat-btn px-3 py-1.5 rounded-xl font-bold bg-indigo-600 text-white border border-indigo-500 transition-all">Всички <span id="arch-cnt-all" class="ml-1 opacity-80 font-mono text-[11px]">0</span></button>
+            <button type="button" onclick="setArchiveCategory('purchase')" data-cat="purchase" class="archive-cat-btn px-3 py-1.5 rounded-xl font-semibold bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition-all">📥 Покупки <span id="arch-cnt-purchase" class="ml-1 opacity-75 font-mono text-[11px]">0</span></button>
+            <button type="button" onclick="setArchiveCategory('sale')" data-cat="sale" class="archive-cat-btn px-3 py-1.5 rounded-xl font-semibold bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition-all">📤 Продажби <span id="arch-cnt-sale" class="ml-1 opacity-75 font-mono text-[11px]">0</span></button>
+            <button type="button" onclick="setArchiveCategory('credit_note')" data-cat="credit_note" class="archive-cat-btn px-3 py-1.5 rounded-xl font-semibold bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition-all">↩️ Кредитни <span id="arch-cnt-credit_note" class="ml-1 opacity-75 font-mono text-[11px]">0</span></button>
+          </div>
+
           <!-- Collapsible Subfolder Tree Container -->
           <div id="acc-archive-tree" class="space-y-3">
             <div class="p-8 text-center text-xs text-slate-500 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
@@ -756,6 +764,14 @@
             <button onclick="loadCompanyCounter()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors">
               ↻ Обнови
             </button>
+          </div>
+
+          <!-- Compact Category Filter Pills (Всички / Покупки / Продажби / Кредитни) -->
+          <div id="counter-cat-pills" class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button type="button" onclick="setCounterCategory('all')" data-cat="all" class="counter-cat-btn px-3 py-1.5 rounded-xl font-bold bg-indigo-600 text-white border border-indigo-500 transition-all">Всички <span id="cnt-cnt-all" class="ml-1 opacity-80 font-mono text-[11px]">0</span></button>
+            <button type="button" onclick="setCounterCategory('purchase')" data-cat="purchase" class="counter-cat-btn px-3 py-1.5 rounded-xl font-semibold bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition-all">📥 Покупки <span id="cnt-cnt-purchase" class="ml-1 opacity-75 font-mono text-[11px]">0</span></button>
+            <button type="button" onclick="setCounterCategory('sale')" data-cat="sale" class="counter-cat-btn px-3 py-1.5 rounded-xl font-semibold bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition-all">📤 Продажби <span id="cnt-cnt-sale" class="ml-1 opacity-75 font-mono text-[11px]">0</span></button>
+            <button type="button" onclick="setCounterCategory('credit_note')" data-cat="credit_note" class="counter-cat-btn px-3 py-1.5 rounded-xl font-semibold bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition-all">↩️ Кредитни <span id="cnt-cnt-credit_note" class="ml-1 opacity-75 font-mono text-[11px]">0</span></button>
           </div>
 
           <!-- Suppliers List -->
@@ -3257,6 +3273,72 @@
       }
     }
 
+    let archiveCategoryFilter = 'all';
+    let counterCategoryFilter = 'all';
+    let counterFilteredTotal = 0;
+
+    function getDocCat(item) {
+      const c = (item && item.doc_category) ? String(item.doc_category).toLowerCase() : 'purchase';
+      if (c === 'sale' || c === 'credit_note') return c;
+      const amt = item && (item.detected_amount ?? item.amount);
+      if (amt != null && Number(amt) < 0) return 'credit_note';
+      return 'purchase';
+    }
+
+    function renderDocCatBadge(cat) {
+      if (cat === 'sale') {
+        return `<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/35 text-[9px] font-bold shrink-0">ПРОДАЖБА</span>`;
+      }
+      if (cat === 'credit_note') {
+        return `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/35 text-[9px] font-bold shrink-0">КИ</span>`;
+      }
+      return '';
+    }
+
+    function styleCategoryPills(selector, activeCat) {
+      document.querySelectorAll(selector).forEach(btn => {
+        const isAct = btn.getAttribute('data-cat') === activeCat;
+        btn.className = isAct
+          ? `${selector.slice(1)} px-3 py-1.5 rounded-xl font-bold bg-indigo-600 text-white border border-indigo-500 transition-all`
+          : `${selector.slice(1)} px-3 py-1.5 rounded-xl font-semibold bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition-all`;
+      });
+    }
+
+    function setArchiveCategory(cat) {
+      archiveCategoryFilter = cat;
+      styleCategoryPills('.archive-cat-btn', cat);
+      applyArchiveCategoryAndRender();
+    }
+
+    function applyArchiveCategoryAndRender() {
+      const allDocs = archiveDocsCache || [];
+      let cP = 0, cS = 0, cK = 0;
+      for (const d of allDocs) {
+        const c = getDocCat(d);
+        if (c === 'sale') cS++;
+        else if (c === 'credit_note') cK++;
+        else cP++;
+      }
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+      setTxt('arch-cnt-all', allDocs.length);
+      setTxt('arch-cnt-purchase', cP);
+      setTxt('arch-cnt-sale', cS);
+      setTxt('arch-cnt-credit_note', cK);
+
+      const filtered = archiveCategoryFilter === 'all'
+        ? allDocs
+        : allDocs.filter(d => getDocCat(d) === archiveCategoryFilter);
+      const totalPill = document.getElementById('archive-total-pill');
+      if (totalPill) totalPill.innerText = `${filtered.length} документа`;
+      renderArchiveTree(filtered);
+    }
+
+    function setCounterCategory(cat) {
+      counterCategoryFilter = cat;
+      styleCategoryPills('.counter-cat-btn', cat);
+      if (counterLastData) renderCompanyCounter(counterLastData);
+    }
+
     function debouncedLoadCounter() {
       clearTimeout(counterSearchTimer);
       counterSearchTimer = setTimeout(() => loadCompanyCounter(), 250);
@@ -3314,7 +3396,7 @@
       const inp = document.getElementById('counter-paper-input');
       const diffEl = document.getElementById('counter-paper-diff');
       if (!inp || !diffEl) return;
-      const sysTotal = counterLastData ? (counterLastData.total_invoices || 0) : 0;
+      const sysTotal = counterFilteredTotal || (counterLastData ? (counterLastData.total_invoices || 0) : 0);
       const raw = inp.value.trim();
       if (raw === '') {
         diffEl.className = 'text-xs font-semibold text-slate-400';
@@ -3376,22 +3458,62 @@
       const listEl = document.getElementById('acc-counter-list');
       if (!listEl) return;
 
-      if (totalEl) totalEl.innerText = `${data.total_invoices || 0} бр.`;
+      const rawSuppliers = data.suppliers || [];
+      let cAll = 0, cP = 0, cS = 0, cK = 0;
+      for (const s of rawSuppliers) {
+        for (const inv of (s.invoices || [])) {
+          cAll++;
+          const c = getDocCat(inv);
+          if (c === 'sale') cS++;
+          else if (c === 'credit_note') cK++;
+          else cP++;
+        }
+      }
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+      setTxt('cnt-cnt-all', cAll);
+      setTxt('cnt-cnt-purchase', cP);
+      setTxt('cnt-cnt-sale', cS);
+      setTxt('cnt-cnt-credit_note', cK);
+
+      // Filter suppliers & invoices by selected category pill
+      const suppliers = [];
+      let filtInvoices = 0;
+      let filtPages = 0;
+      let filtAmount = 0;
+      for (const s of rawSuppliers) {
+        const invs = counterCategoryFilter === 'all'
+          ? (s.invoices || [])
+          : (s.invoices || []).filter(inv => getDocCat(inv) === counterCategoryFilter);
+        if (invs.length === 0) continue;
+        let supAmt = 0;
+        for (const inv of invs) {
+          filtInvoices++;
+          filtPages += (inv.pages || 1);
+          if (inv.amount != null) {
+            supAmt += Number(inv.amount);
+            filtAmount += Number(inv.amount);
+          }
+        }
+        suppliers.push({ partner: s.partner, count: invs.length, total_amount: supAmt, invoices: invs });
+      }
+      suppliers.sort((a, b) => (b.count - a.count) || a.partner.localeCompare(b.partner, 'bg'));
+
+      counterFilteredTotal = filtInvoices;
+      if (totalEl) totalEl.innerText = `${filtInvoices} бр.`;
       if (pagesEl) {
-        const extra = (data.total_pages || 0) - (data.total_invoices || 0);
+        const extra = filtPages - filtInvoices;
         pagesEl.innerText = extra > 0
-          ? `Общо ${data.total_pages} снимки (${extra} многостранични)`
+          ? `Общо ${filtPages} снимки (${extra} многостранични)`
           : 'Многостраничните се броят като 1';
       }
-      if (supEl) supEl.innerText = `${data.total_suppliers || 0}`;
-      if (amtEl) amtEl.innerText = `${Number(data.total_amount || 0).toFixed(2)} €`;
+      if (supEl) supEl.innerText = `${suppliers.length}`;
+      if (amtEl) amtEl.innerText = `${filtAmount.toFixed(2)} €`;
       updatePaperDiffBanner();
 
-      const suppliers = data.suppliers || [];
       if (suppliers.length === 0) {
         listEl.innerHTML = `
           <div class="p-8 text-center text-xs text-slate-500 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
-            Няма намерени обработени фактури за избрания период.
+            Няма намерени обработени документи в тази категория за избрания период.
           </div>
         `;
         return;
@@ -3400,12 +3522,15 @@
       listEl.innerHTML = suppliers.map((s, idx) => {
         const chips = (s.invoices || []).map(inv => {
           const safeTitle = escapeHtmlAttr(inv.archived_name || `${s.partner} №${inv.invoice_num}`);
+          const cat = getDocCat(inv);
+          const catBadge = renderDocCatBadge(cat);
           const pageTag = inv.pages > 1 ? `<span class="text-[9px] text-amber-300 ml-1">(${inv.pages} стр.)</span>` : '';
-          const amtPart = inv.amount != null ? ` • <span class="text-emerald-400 font-semibold">${Number(inv.amount).toFixed(2)} €</span>` : '';
+          const amtColor = (inv.amount != null && Number(inv.amount) < 0) ? 'text-rose-400' : 'text-emerald-400';
+          const amtPart = inv.amount != null ? ` • <span class="${amtColor} font-semibold">${Number(inv.amount).toFixed(2)} €</span>` : '';
           const datePart = inv.date ? ` <span class="text-slate-400">${inv.date}</span>` : '';
           return `
             <button type="button" onclick="openDocPreview(${inv.doc_id}, '${safeTitle}', ${inv.file_size || 0}, '${escapeHtmlAttr(inv.date || '')}', '${escapeHtmlAttr(inv.mime_type || '')}')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-indigo-600/30 border border-slate-700 hover:border-indigo-400 text-[11px] text-slate-200 font-mono transition-colors flex items-center gap-1" title="Кликни за преглед на снимката (${escapeHtmlAttr(inv.location_name)})">
-              <span class="text-indigo-300 font-bold">№${inv.invoice_num}</span>${datePart}${amtPart}${pageTag}
+              ${catBadge}<span class="text-indigo-300 font-bold">№${inv.invoice_num}</span>${datePart}${amtPart}${pageTag}
             </button>
           `;
         }).join('');
@@ -3473,9 +3598,8 @@
         if (!res.ok) return;
         const data = await res.json();
         archiveDocsCache = data.documents || [];
-        if (totalPill) totalPill.innerText = `${archiveDocsCache.length} документа`;
         if (!q && !locId && badge) badge.innerText = archiveDocsCache.length;
-        renderArchiveTree(archiveDocsCache);
+        applyArchiveCategoryAndRender();
       } catch (e) {
         console.warn('Archive load error:', e);
       }
@@ -3495,6 +3619,9 @@
       const displayName = d.archived_name || d.original_name || `Документ #${d.id}`;
       const safeName = escapeHtmlAttr(displayName);
       const dateStr = d.detected_date || (d.uploaded_at ? d.uploaded_at.slice(0, 10) : '');
+      const cat = getDocCat(d);
+      const catBadge = renderDocCatBadge(cat);
+      const amtColor = (d.detected_amount != null && Number(d.detected_amount) < 0) ? 'text-rose-400' : 'text-emerald-400';
       const amtStr = d.detected_amount != null ? `${Number(d.detected_amount).toFixed(2)} €` : '';
       const invStr = d.detected_invoice_num ? `№ ${d.detected_invoice_num}` : '';
       const kbStr = d.file_size ? `${(d.file_size / 1024).toFixed(0)} KB` : '';
@@ -3503,11 +3630,11 @@
           <div onclick="openDocPreview(${d.id}, '${safeName}', ${d.file_size || 0}, '${escapeHtmlAttr(dateStr)}', '${escapeHtmlAttr(d.mime_type || '')}')" class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
             <span class="text-base shrink-0">${d.mime_type && d.mime_type.includes('pdf') ? '📑' : '🧾'}</span>
             <div class="min-w-0">
-              <p class="font-mono text-[11px] font-semibold text-white hover:text-emerald-300 truncate transition-colors">${displayName}</p>
+              <p class="font-mono text-[11px] font-semibold text-white hover:text-emerald-300 truncate transition-colors flex items-center gap-1.5">${catBadge}<span class="truncate">${displayName}</span></p>
               <p class="text-[10px] text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
                 ${dateStr ? `<span>📅 ${dateStr}</span>` : ''}
                 ${invStr ? `<span class="text-indigo-300 font-mono">${invStr}</span>` : ''}
-                ${amtStr ? `<span class="text-emerald-400 font-bold font-mono">${amtStr}</span>` : ''}
+                ${amtStr ? `<span class="${amtColor} font-bold font-mono">${amtStr}</span>` : ''}
                 ${kbStr ? `<span class="text-slate-500">${kbStr}</span>` : ''}
               </p>
             </div>
