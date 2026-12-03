@@ -192,6 +192,17 @@ def close_month_all(year: int, month: int, server: str = sync.DEFAULT_SERVER):
             final_path = os.path.join(root, final_name)
             engine.save_as_model_xls(rows, final_path)
 
+            # Mandatory Pre-Upload Audit for purchases, sales & bank statements before releasing to accountant
+            audit = engine.audit_microinvest_xls(final_path, file_type=file_type, expected_period=target_period)
+            for w in audit.get("warnings", [])[:10]:
+                print(f"[AUDIT WARNING] {final_name}: {w}")
+            if not audit["ok"]:
+                print(f"[BLOCKED BY AUDIT] {final_name} ({file_type}) НЕ е качен заради грешки:")
+                for err in audit["errors"][:15]:
+                    print(f"   - {err}")
+                all_ok = False
+                continue
+
             with open(final_path, "rb") as fp:
                 xls_bytes = fp.read()
 

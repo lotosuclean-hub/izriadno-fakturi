@@ -168,20 +168,6 @@ def cmd_push(server: str):
 
         for fname in result_files:
             fpath = os.path.join(root, fname)
-            # Mandatory Pre-Upload Audit for every Microinvest .xls file!
-            if fname.lower().endswith(".xls"):
-                import engine
-                audit = engine.audit_microinvest_xls(fpath, chart_of_accounts=coa)
-                if not audit["ok"]:
-                    print(f"[BLOCKED BY AUDIT] {fname} НЕ е качен заради грешки:")
-                    for err in audit["errors"][:10]:
-                        print(f"   - {err}")
-                    all_ok = False
-                    continue
-
-            with open(fpath, "rb") as fp:
-                file_bytes = fp.read()
-
             low = fname.lower()
             if "doklad" in low or "kontrol" in low or "report" in low or low.endswith((".html", ".txt")):
                 file_type = "control_report"
@@ -193,6 +179,22 @@ def cmd_push(server: str):
                 file_type = "sale_xls"
             else:
                 file_type = "purchase_xls"
+
+            # Mandatory Pre-Upload Audit for EVERY Microinvest .xls file (purchases, sales, bank)!
+            if low.endswith(".xls"):
+                import engine
+                audit = engine.audit_microinvest_xls(fpath, chart_of_accounts=coa, file_type=file_type)
+                for w in audit.get("warnings", [])[:10]:
+                    print(f"[AUDIT WARNING] {fname}: {w}")
+                if not audit["ok"]:
+                    print(f"[BLOCKED BY AUDIT] {fname} ({file_type}) НЕ е качен заради грешки:")
+                    for err in audit["errors"][:15]:
+                        print(f"   - {err}")
+                    all_ok = False
+                    continue
+
+            with open(fpath, "rb") as fp:
+                file_bytes = fp.read()
             fields = {
                 "file_type": file_type,
                 "doc_count": doc_count,

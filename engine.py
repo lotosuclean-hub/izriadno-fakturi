@@ -568,24 +568,44 @@ def save_as_model_xls(rows, output_path):
     wb.save(output_path)
 
 
-def audit_microinvest_xls(xls_path: str, chart_of_accounts: list = None) -> dict:
+def audit_microinvest_xls(
+    xls_path: str,
+    chart_of_accounts: list = None,
+    file_type: str = None,
+    material_accounts: set = None,
+    expected_period: str = None,
+) -> dict:
     """
-    Задължителна насрещна проверка на готовия Microinvest .xls файл ПРЕДИ качване към счетоводителя:
+    Задължителна насрещна проверка на готовия Microinvest .xls файл ПРЕДИ качване към счетоводителя
+    — покрива и трите вида файлове: Фактури покупки (purchase_xls), Фактури продажби (sale_xls) и Банкови извлечения (bank_xls).
       1. Проверява листовете 'Операции' и 'Настройка Операции' + 'Краен ред'.
       2. Проверява всяка сметка дали съществува в сметкоплана и дали НЕ е родителска с подсметки.
-      3. Проверява материалния формат (qty|price) за 304/* и валутния формат (sum|1|1) за 509/*.
-      4. Блокира запетаи вместо точки в сумите и празни дати.
+      3. Проверява материалния формат (кол|цена) за 304/* и 702/1/1 (и подадени material_accounts).
+      4. Проверява валутния формат (сума|1|1) за 509/* И правилната страна (Дебит: отляво, Кредит: отдясно).
+      5. Блокира запетаи вместо точки в сумите и празни дати.
+      6. Специализирани одитни проверки според вида на файла (покупки / продажби / банка).
     """
     import xlrd
+    import datetime as _dt
 
     errors = []
     warnings = []
     if not os.path.exists(xls_path):
-        return {"ok": False, "errors": [f"Файлът не съществува: {xls_path}"], "warnings": [], "rows": 0}
+        return {"ok": False, "file_type": file_type or "unknown", "errors": [f"Файлът не съществува: {xls_path}"], "warnings": [], "rows": 0}
+
+    # Auto-detect file_type from filename if not explicitly passed
+    if not file_type:
+        low = os.path.basename(xls_path).lower()
+        if "bank" in low:
+            file_type = "bank_xls"
+        elif "prodajb" in low or "sale" in low:
+            file_type = "sale_xls"
+        else:
+            file_type = "purchase_xls"
 
     wb = xlrd.open_workbook(xls_path)
     if "Операции" not in wb.sheet_names() or "Настройка Операции" not in wb.sheet_names():
-        return {"ok": False, "errors": ["Липсва лист 'Операции' или 'Настройка Операции'"], "warnings": [], "rows": 0}
+        return {"ok": False, "file_type": file_type, "errors": ["Липсва лист 'Операции' или 'Настройка Операции'"], "warnings": [], "rows": 0}
 
     sh = wb.sheet_by_name("Операции")
     cfg = wb.sheet_by_name("Настройка Операции")
@@ -606,10 +626,36 @@ def audit_microinvest_xls(xls_path: str, chart_of_accounts: list = None) -> dict
             for i in range(1, len(parts)):
                 parent_accs.add("/".join(parts[:i]))
 
+    mat_accs = set(material_accounts or {"702/1/1"})
+    excel_base = _dt.date(1899, 12, 30)
+
+    def _to_date(val):
+        if isinstance(val, (int, float)) and val > 1000:
+            return excel_base + _dt.timedelta(days=int(val))
+        return _parse_bg_date(str(val))
+
+    def _is_material(code: str) -> bool:
+        return code.startswith("304/") or code in mat_accs
+
+    def _first_float(s: str):
+        m = re.search(r"-?\d+(?:\.\d+)?", s)
+        return float(m.group(0)) if m else None
+
+    seen_docs = set()
+    bank_in = 0.0
+    bank_out = 0.0
+    row_months = {}
+
     for r in range(1, sh.nrows):
         sum_s = str(sh.cell_value(r, 0)).strip()
         acc_s = str(sh.cell_value(r, 1)).strip()
         dt_val = sh.cell_value(r, 2)
+        partner = str(sh.cell_value(r, 3)).strip() if sh.ncols > 3 else ""
+        doc_num = str(sh.cell_value(r, 7)).strip() if sh.ncols > 7 else ""
+        doc_type = str(sh.cell_value(r, 8)).strip() if sh.ncols > 8 else ""
+        doc_dt_val = sh.cell_value(r, 9) if sh.ncols > 9 else ""
+        deal_type = str(sh.cell_value(r, 13)).strip() if sh.ncols > 13 else ""
+        exp_month_val = sh.cell_value(r, 15) if sh.ncols > 15 else ""
 
         if not sum_s:
             errors.append(f"Ред {r+1}: Празна сума")
@@ -617,25 +663,128 @@ def audit_microinvest_xls(xls_path: str, chart_of_accounts: list = None) -> dict
             errors.append(f"Ред {r+1}: Запетая вместо точка в сумата ({sum_s})")
         if not acc_s or "-" not in acc_s:
             errors.append(f"Ред {r+1}: Невалидна сметна кореспонденция ({acc_s})")
+            continue
         if dt_val in ("", None):
             errors.append(f"Ред {r+1}: Липсва дата")
 
-        if valid_accs and acc_s:
-            for p in re.split(r"[-;]", acc_s):
-                code = p.strip().rstrip("%")
-                if not code:
-                    continue
+        dt_obj = _to_date(dt_val)
+        doc_dt_obj = _to_date(doc_dt_val) or dt_obj
+        if dt_obj:
+            ym = f"{dt_obj.year}-{dt_obj.month:02d}"
+            row_months[ym] = row_months.get(ym, 0) + 1
+
+        dt_side, cr_side = acc_s.split("-", 1)
+        dt_codes = [c.strip().rstrip("%") for c in dt_side.split(";") if c.strip()]
+        cr_codes = [c.strip().rstrip("%") for c in cr_side.split(";") if c.strip()]
+        all_codes = dt_codes + cr_codes
+
+        if valid_accs:
+            for code in all_codes:
                 if code not in valid_accs:
                     errors.append(f"Ред {r+1}: Сметка '{code}' не съществува в сметкоплана ({acc_s})")
                 if code in parent_accs:
                     errors.append(f"Ред {r+1}: Сметка '{code}' е родителска с подсметки ({acc_s})")
 
-        if "304/" in acc_s and "(" not in sum_s:
-            errors.append(f"Ред {r+1}: Материална сметка {acc_s} без (кол|цена) в сумата: {sum_s}")
-        if "509/" in acc_s and "|1|1)" not in sum_s:
-            errors.append(f"Ред {r+1}: Валутна сметка {acc_s} без (сума|1|1) в сумата: {sum_s}")
+        # Material accounts check (304/*, 702/1/1, etc.)
+        mat_hit = [c for c in all_codes if _is_material(c)]
+        if mat_hit and "(" not in sum_s:
+            errors.append(f"Ред {r+1}: Материална сметка {','.join(mat_hit)} ({acc_s}) без (кол|цена) в сумата: {sum_s}")
 
-    return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings, "rows": max(0, sh.nrows - 1)}
+        # Currency accounts check (509/*) + Debit/Credit position check
+        dt_has_509 = any(c.startswith("509/") for c in dt_codes)
+        cr_has_509 = any(c.startswith("509/") for c in cr_codes)
+        if dt_has_509 or cr_has_509:
+            if "|1|1)" not in sum_s:
+                errors.append(f"Ред {r+1}: Валутна сметка {acc_s} без (сума|1|1) в сумата: {sum_s}")
+            else:
+                if dt_has_509 and not cr_has_509 and not sum_s.startswith("("):
+                    errors.append(f"Ред {r+1}: Валутна сметка в ДЕБИТ ({acc_s}) изисква формат '(сума|1|1) сума', получено: {sum_s}")
+                if cr_has_509 and not dt_has_509 and sum_s.startswith("("):
+                    errors.append(f"Ред {r+1}: Валутна сметка в КРЕДИТ ({acc_s}) изисква формат 'сума (сума|1|1)', получено: {sum_s}")
+
+        # --- Specialized audit by file_type ---
+        if file_type == "purchase_xls":
+            if any(c == "411" or c.startswith("453/2") for c in all_codes):
+                errors.append(f"Ред {r+1}: Сметка за ПРОДАЖБИ ({acc_s}) попаднала във файл за ПОКУПКИ")
+            is_cash_settlement = ("401" in dt_codes and cr_has_509)
+            if not is_cash_settlement and doc_num:
+                dkey = (normalize_partner_key(partner), doc_num.lstrip("0") or doc_num)
+                if dkey in seen_docs:
+                    errors.append(f"Ред {r+1}: Дублирана фактура №{doc_num} за {partner}")
+                seen_docs.add(dkey)
+            if doc_type == "КИ":
+                val_num = _first_float(sum_s)
+                if val_num is not None and val_num > 0:
+                    errors.append(f"Ред {r+1}: Кредитно известие (КИ №{doc_num}) е с положителна сума ({sum_s}) вместо с минус")
+                exp_dt = _to_date(exp_month_val)
+                if expected_period and doc_dt_obj:
+                    doc_ym = f"{doc_dt_obj.year}-{doc_dt_obj.month:02d}"
+                    if doc_ym < expected_period:
+                        exp_ym = f"{exp_dt.year}-{exp_dt.month:02d}" if exp_dt else "няма"
+                        warnings.append(
+                            f"Ред {r+1}: КИ №{doc_num} ({partner}) е с дата {doc_dt_obj.strftime('%d.%m.%Y')} "
+                            f"(предходен период спрямо {expected_period}, Месец за експорт={exp_ym})"
+                        )
+
+        elif file_type == "sale_xls":
+            if any(c == "401" or c.startswith("453/1") for c in all_codes):
+                errors.append(f"Ред {r+1}: Сметка за ПОКУПКИ ({acc_s}) попаднала във файл за ПРОДАЖБИ")
+            if any(c.startswith("453/2") for c in all_codes) and deal_type and not deal_type.startswith("7"):
+                warnings.append(f"Ред {r+1}: Необичаен 'Вид сделка' за продажба с ДДС: '{deal_type}'")
+            is_cash_receipt = (dt_has_509 and "411" in cr_codes)
+            if not is_cash_receipt and doc_num:
+                dkey = (normalize_partner_key(partner), doc_num.lstrip("0") or doc_num)
+                if dkey in seen_docs:
+                    errors.append(f"Ред {r+1}: Дублирана фактура за продажба №{doc_num} за {partner}")
+                seen_docs.add(dkey)
+
+        elif file_type == "bank_xls":
+            dt_has_bank = any(c.startswith("503/") for c in dt_codes)
+            cr_has_bank = any(c.startswith("503/") for c in cr_codes)
+            if not (dt_has_bank or cr_has_bank):
+                errors.append(f"Ред {r+1}: Банков ред без банкова сметка 503/* ({acc_s})")
+            if any(c.startswith("453/1") or c.startswith("453/2") for c in all_codes):
+                errors.append(f"Ред {r+1}: ДДС сметка за фактури ({acc_s}) в банково извлечение (допустимо е само 453/9/* за плащане към НАП)")
+            val_num = _first_float(sum_s)
+            if val_num is None or val_num <= 0:
+                errors.append(f"Ред {r+1}: Невалидна или отрицателна сума в банково извлечение ({sum_s})")
+            else:
+                if dt_has_bank and not cr_has_bank:
+                    bank_in += val_num
+                elif cr_has_bank and not dt_has_bank:
+                    bank_out += val_num
+
+    # Cross-check prior-month credit notes when expected_period wasn't explicitly provided
+    if file_type == "purchase_xls" and not expected_period and len(row_months) > 1:
+        dominant_ym = max(row_months.items(), key=lambda kv: kv[1])[0]
+        for r in range(1, sh.nrows):
+            doc_type = str(sh.cell_value(r, 8)).strip() if sh.ncols > 8 else ""
+            if doc_type == "КИ":
+                doc_dt_obj = _to_date(sh.cell_value(r, 9) if sh.ncols > 9 else sh.cell_value(r, 2))
+                if doc_dt_obj:
+                    doc_ym = f"{doc_dt_obj.year}-{doc_dt_obj.month:02d}"
+                    if doc_ym < dominant_ym:
+                        partner = str(sh.cell_value(r, 3)).strip() if sh.ncols > 3 else ""
+                        doc_num = str(sh.cell_value(r, 7)).strip() if sh.ncols > 7 else ""
+                        warnings.append(
+                            f"Ред {r+1}: КИ №{doc_num} ({partner}) е с дата {doc_dt_obj.strftime('%d.%m.%Y')} "
+                            f"(предходен месец спрямо {dominant_ym}) — проверете със счетоводителя периода за ДДС"
+                        )
+
+    res = {
+        "ok": len(errors) == 0,
+        "file_type": file_type,
+        "errors": errors,
+        "warnings": warnings,
+        "rows": max(0, sh.nrows - 1),
+    }
+    if file_type == "bank_xls":
+        res["bank_summary"] = {
+            "total_in": round(bank_in, 2),
+            "total_out": round(bank_out, 2),
+            "net_change": round(bank_in - bank_out, 2),
+        }
+    return res
 
 
 # =========================================================================
