@@ -447,7 +447,7 @@ def save_as_model_xls(rows, output_path, export_period: str = None):
     if period_str and re.match(r"^20\d{2}-\d{2}$", period_str):
         py, pm = int(period_str[:4]), int(period_str[5:7])
         if 1 <= pm <= 12:
-            target_month_start = datetime.date(py, pm, 1)
+            target_month_start = datetime(py, pm, 1).date()
 
     wb = xlwt.Workbook(encoding="utf-8")
     sh = wb.add_sheet("Операции")
@@ -718,17 +718,14 @@ def audit_microinvest_xls(
         if mat_hit and "(" not in sum_s:
             errors.append(f"Ред {r+1}: Материална сметка {','.join(mat_hit)} ({acc_s}) без (кол|цена) в сумата: {sum_s}")
 
-        # Currency accounts check (509/*) + Debit/Credit position check
+        # Currency accounts check (509/*) — per official Model.xls R20 & R26, ALWAYS 'сума (валута|курс|фиксинг)' regardless of Debit/Credit side!
         dt_has_509 = any(c.startswith("509/") for c in dt_codes)
         cr_has_509 = any(c.startswith("509/") for c in cr_codes)
         if dt_has_509 or cr_has_509:
             if "|1|1)" not in sum_s:
-                errors.append(f"Ред {r+1}: Валутна сметка {acc_s} без (сума|1|1) в сумата: {sum_s}")
-            else:
-                if dt_has_509 and not cr_has_509 and not sum_s.startswith("("):
-                    errors.append(f"Ред {r+1}: Валутна сметка в ДЕБИТ ({acc_s}) изисква формат '(сума|1|1) сума', получено: {sum_s}")
-                if cr_has_509 and not dt_has_509 and sum_s.startswith("("):
-                    errors.append(f"Ред {r+1}: Валутна сметка в КРЕДИТ ({acc_s}) изисква формат 'сума (сума|1|1)', получено: {sum_s}")
+                errors.append(f"Ред {r+1}: Валутна сметка {acc_s} без 'сума (сума|1|1)' в сумата: {sum_s}")
+            elif sum_s.startswith("("):
+                errors.append(f"Ред {r+1}: Валутна сметка ({acc_s}) винаги е във формат 'сума (сума|1|1)', НЕ може да започва с '(': {sum_s}")
 
         # --- Specialized audit by file_type ---
         if file_type in ("purchase_xls", "sale_xls") and expected_period and doc_type in ("Ф-ра", "ДИ", "КИ"):
