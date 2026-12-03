@@ -78,7 +78,16 @@ def route_and_record_invoices(manifest: dict, rows: list, file_type: str = "purc
     if not val["ok"]:
         raise ValueError("Валидацията откри грешки:\n" + "\n".join(val["errors"]))
 
-    # Step 2: Group strictly by invoice's own YYYY-MM date!
+    # Step 2: Group by invoice's own YYYY-MM date, respecting the company's vat_cutoff_day!
+    # Rule:
+    #   - Purchase invoices (Ф-ра) from a previous month arriving AFTER vat_cutoff_day
+    #     (or older than 1 month) automatically roll into the current open accounting month!
+    #   - Sales invoices and Credit Notes (КИ) from a prior month after vat_cutoff_day
+    #     emit a loud warning so the accountant explicitly decides on VAT treatment.
+    vat_cutoff_day = max(1, min(14, int(manifest.get("vat_cutoff_day") or 14)))
+    today = datetime.now().date()
+    cur_ym = (today.year, today.month)
+
     by_period = {}
     for r in rows:
         dt = engine._parse_bg_date(r.get("Дата на документа") or r.get("Дата"))
@@ -86,6 +95,25 @@ def route_and_record_invoices(manifest: dict, rows: list, file_type: str = "purc
             y, m = int(manifest["year"]), int(manifest["month"])
         else:
             y, m = dt.year, dt.month
+
+        doc_type = str(r.get("Тип", "")).strip()
+        if (y, m) < cur_ym:
+            months_diff = (cur_ym[0] - y) * 12 + (cur_ym[1] - m)
+            past_cutoff = (months_diff > 1) or (today.day > vat_cutoff_day)
+            if past_cutoff:
+                if file_type == "purchase_xls" and doc_type != "КИ":
+                    print(
+                        f"➡️ [ДДС срок {vat_cutoff_day}-то число] Покупка №{r.get('Документ')} ({r.get('Партньор')}, "
+                        f"дата {dt.strftime('%d.%m.%Y') if dt else ''}) се прехвърля автоматично в {cur_ym[1]:02d}.{cur_ym[0]}"
+                    )
+                    y, m = cur_ym
+                else:
+                    print(
+                        f"⚠️ [ВНИМАНИЕ — {doc_type or file_type} след ДДС срок {vat_cutoff_day}-то число] "
+                        f"Документ №{r.get('Документ')} ({r.get('Партньор')}, дата {dt.strftime('%d.%m.%Y') if dt else ''}) "
+                        f"е от предходен период {m:02d}.{y} — проверете със счетоводителя преди подаване!"
+                    )
+                    y, m = cur_ym
         by_period.setdefault((y, m), []).append(r)
 
     results = []

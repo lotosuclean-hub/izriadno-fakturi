@@ -1205,6 +1205,16 @@
               <label class="block text-slate-300 font-medium mb-1">IBAN сметка:</label>
               <input type="text" id="edit-comp-iban" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white outline-none focus:border-indigo-500 font-mono" />
             </div>
+            <div class="md:col-span-2 bg-slate-950/70 border border-amber-500/30 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <label for="edit-comp-vat-cutoff" class="block text-amber-300 font-bold mb-0.5">📅 ДДС срок за фирмата (ден от месеца, 1–14):</label>
+                <p class="text-[11px] text-slate-400">До това число закъснелите фактури от предходния месец влизат в него; след него автоматично отиват в новия отворен месец.</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <input type="number" id="edit-comp-vat-cutoff" min="1" max="14" value="14" class="w-20 bg-slate-900 border border-amber-500/50 rounded-xl px-3 py-2 text-amber-300 font-mono font-bold text-center text-sm outline-none focus:border-amber-400" />
+                <span class="text-xs text-slate-400">-то число</span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2721,6 +2731,8 @@
       document.getElementById('edit-comp-mol').value = currentCompany.mol || '';
       document.getElementById('edit-comp-bank').value = currentCompany.bank_name || '';
       document.getElementById('edit-comp-iban').value = currentCompany.iban || '';
+      const vatCutEl = document.getElementById('edit-comp-vat-cutoff');
+      if (vatCutEl) vatCutEl.value = currentCompany.vat_cutoff_day || 14;
 
       renderChartOfAccountsStatus();
       renderEditLocationsRows();
@@ -2839,13 +2851,16 @@
     }
 
     async function saveCompanyChanges() {
+      const rawVatCut = parseInt(document.getElementById('edit-comp-vat-cutoff')?.value || '14', 10);
+      const vatCutoffDay = isNaN(rawVatCut) ? 14 : Math.max(1, Math.min(14, rawVatCut));
       const payload = {
         name: document.getElementById('edit-comp-name').value.trim(),
         uic: document.getElementById('edit-comp-uic').value.trim(),
         vat_number: document.getElementById('edit-comp-vat').value.trim(),
         mol: document.getElementById('edit-comp-mol').value.trim(),
         bank_name: document.getElementById('edit-comp-bank').value.trim(),
-        iban: document.getElementById('edit-comp-iban').value.trim()
+        iban: document.getElementById('edit-comp-iban').value.trim(),
+        vat_cutoff_day: vatCutoffDay
       };
 
       try {

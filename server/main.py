@@ -84,6 +84,7 @@ class CompanyUpdateRequest(BaseModel):
     mol: Optional[str] = None
     iban: Optional[str] = None
     bank_name: Optional[str] = None
+    vat_cutoff_day: Optional[int] = None
 
 class LocationUpdateRequest(BaseModel):
     name: str
@@ -603,6 +604,7 @@ class CompanyCreateRequest(BaseModel):
     iban: Optional[str] = None
     bank_name: Optional[str] = None
     accountant_user_id: Optional[int] = None
+    vat_cutoff_day: Optional[int] = 14
 
 @app.post("/api/companies")
 def create_company(req: CompanyCreateRequest, user: dict = Depends(require_user)):
@@ -616,10 +618,11 @@ def create_company(req: CompanyCreateRequest, user: dict = Depends(require_user)
         conn.close()
         raise HTTPException(status_code=400, detail="Фирма с този ЕИК вече съществува в системата")
     vat = req.vat_number.strip() if req.vat_number else f"BG{req.uic.strip()}"
+    cutoff = max(1, min(14, int(req.vat_cutoff_day or 14)))
     c.execute("""
-        INSERT INTO companies (name, uic, vat_number, mol, iban, bank_name, accountant_user_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (req.name.strip(), req.uic.strip(), vat, req.mol, req.iban, req.bank_name, owner_id))
+        INSERT INTO companies (name, uic, vat_number, mol, iban, bank_name, accountant_user_id, vat_cutoff_day)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (req.name.strip(), req.uic.strip(), vat, req.mol, req.iban, req.bank_name, owner_id, cutoff))
     comp_id = c.lastrowid
     # Create default Location 1 with unique PIN
     import random
@@ -985,11 +988,12 @@ def update_company(company_id: int, req: CompanyUpdateRequest, user: dict = Depe
     conn = get_connection()
     verify_company_access(user, company_id, conn)
     c = conn.cursor()
+    cutoff = max(1, min(14, int(req.vat_cutoff_day))) if req.vat_cutoff_day is not None else 14
     c.execute("""
         UPDATE companies 
-        SET name = ?, uic = ?, vat_number = ?, mol = ?, iban = ?, bank_name = ?
+        SET name = ?, uic = ?, vat_number = ?, mol = ?, iban = ?, bank_name = ?, vat_cutoff_day = ?
         WHERE id = ?
-    """, (req.name, req.uic, req.vat_number, req.mol, req.iban, req.bank_name, company_id))
+    """, (req.name, req.uic, req.vat_number, req.mol, req.iban, req.bank_name, cutoff, company_id))
     conn.commit()
     conn.close()
     return {"success": True, "message": "Данните на фирмата бяха успешно обновени!"}
@@ -1412,7 +1416,7 @@ def admin_download_package_zip(package_id: int, user: dict = Depends(require_adm
         SELECT p.*,
                comp.name as company_name, comp.uic as company_uic, comp.vat_number as company_vat,
                comp.mol as company_mol, comp.iban as company_iban, comp.bank_name as company_bank,
-               comp.chart_of_accounts_json,
+               comp.chart_of_accounts_json, COALESCE(comp.vat_cutoff_day, 14) as vat_cutoff_day,
                loc.name as location_name, loc.code as location_code,
                loc.stock_account, loc.revenue_account,
                loc.bank_account, loc.vat_purchase_account,
@@ -1452,6 +1456,7 @@ def admin_download_package_zip(package_id: int, user: dict = Depends(require_adm
         "mol": pkg["company_mol"],
         "iban": pkg["company_iban"],
         "bank_name": pkg["company_bank"],
+        "vat_cutoff_day": pkg.get("vat_cutoff_day") or 14,
         "location_id": pkg["location_id"],
         "location_code": pkg["location_code"],
         "location_name": pkg["location_name"],
