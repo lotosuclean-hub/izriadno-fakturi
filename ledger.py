@@ -150,7 +150,7 @@ def route_and_record_invoices(manifest: dict, rows: list, file_type: str = "purc
                 json.dump(m_copy, mf, ensure_ascii=False, indent=2)
 
             preview_xls = os.path.join(open_dir, f"OPEN_{type_prefix}_{manifest['uic']}_{manifest['location_code']}_{inv_y}-{inv_m:02d}.xls")
-            engine.save_as_model_xls(existing_rows, preview_xls)
+            engine.save_as_model_xls(existing_rows, preview_xls, export_period=f"{inv_y}-{inv_m:02d}")
 
             print(f"🟢 [ОТВОРЕН {inv_m:02d}.{inv_y}] Добавени {added_now} нови фактури (общо {len(existing_rows)} бр.) -> {open_dir}")
             results.append({"period": f"{inv_y}-{inv_m:02d}", "mode": "accumulated_open", "added": added_now, "total": len(existing_rows)})
@@ -190,7 +190,7 @@ def close_month_all(year: int, month: int, server: str = sync.DEFAULT_SERVER):
             type_prefix = "Banka" if file_type == "bank_xls" else ("Prodajbi" if file_type == "sale_xls" else "Pokupki")
             final_name = f"Microinvest_{type_prefix}_{manifest['uic']}_{manifest['location_code']}_{target_period}_Mesechen.xls"
             final_path = os.path.join(root, final_name)
-            engine.save_as_model_xls(rows, final_path)
+            engine.save_as_model_xls(rows, final_path, export_period=target_period)
 
             # Mandatory Pre-Upload Audit for purchases, sales & bank statements before releasing to accountant
             audit = engine.audit_microinvest_xls(final_path, file_type=file_type, expected_period=target_period)

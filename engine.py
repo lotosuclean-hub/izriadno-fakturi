@@ -428,12 +428,27 @@ def expand_cash_payment_rows(rows, cash_account: str = "509/1", supplier_account
     return expanded
 
 
-def save_as_model_xls(rows, output_path):
+def save_as_model_xls(rows, output_path, export_period: str = None):
     """
     Записва редовете в истински Excel файл (.xls) 1:1 по официалния шаблон Model.xls
     на Microinvest Делта Pro с истински Excel числа, дати, ДДС колони (N, O, P)
     и пълни настройки в 'Настройка Операции'.
+    Ако export_period ('YYYY-MM') е подаден или се съдържа в името на файла,
+    всички ДДС документи (вкл. закъснели фактури/КИ от предходен месец) получават
+    'Месец за експорт' = отчетния месец и счетоводна 'Дата' >= 1-во число на отчетния месец,
+    докато 'Дата на документа' пази оригиналната дата на фактурата.
     """
+    target_month_start = None
+    period_str = export_period
+    if not period_str:
+        m_per = re.search(r"(20\d{2})-(\d{2})", os.path.basename(output_path))
+        if m_per:
+            period_str = f"{m_per.group(1)}-{m_per.group(2)}"
+    if period_str and re.match(r"^20\d{2}-\d{2}$", period_str):
+        py, pm = int(period_str[:4]), int(period_str[5:7])
+        if 1 <= pm <= 12:
+            target_month_start = datetime.date(py, pm, 1)
+
     wb = xlwt.Workbook(encoding="utf-8")
     sh = wb.add_sheet("Операции")
 
@@ -460,6 +475,12 @@ def save_as_model_xls(rows, output_path):
         parsed_date = _parse_bg_date(r.get("Дата", ""))
         parsed_doc_date = _parse_bg_date(r.get("Дата на документа", "")) or parsed_date
 
+        # If a prior-month invoice/credit note is included in an open target accounting month,
+        # keep 'Дата на документа' as the original invoice date, but post 'Дата' on the 1st of the target month
+        # and set 'Месец за експорт' to the target month so Microinvest places it in the active VAT journal!
+        if target_month_start and doc_type in ("Ф-ра", "ДИ", "КИ") and parsed_date and parsed_date < target_month_start:
+            parsed_date = target_month_start
+
         # Auto-determine official Microinvest VAT deal type (Col N) if not explicitly provided
         deal_type = r.get("Вид сделка", "")
         if not deal_type:
@@ -473,8 +494,11 @@ def save_as_model_xls(rows, output_path):
 
         vies_val = r.get("VIES", 1)
         export_month = _parse_bg_date(r.get("Месец за експорт", ""))
-        if not export_month and doc_type in ("Ф-ра", "ДИ", "КИ") and parsed_date:
-            export_month = parsed_date.replace(day=1)
+        if not export_month and doc_type in ("Ф-ра", "ДИ", "КИ"):
+            if target_month_start:
+                export_month = target_month_start
+            elif parsed_date:
+                export_month = parsed_date.replace(day=1)
 
         # Col A: Сума* (real Excel float!)
         raw_sum = r.get("Сума*", 0)
@@ -593,7 +617,7 @@ def audit_microinvest_xls(
     if not os.path.exists(xls_path):
         return {"ok": False, "file_type": file_type or "unknown", "errors": [f"Файлът не съществува: {xls_path}"], "warnings": [], "rows": 0}
 
-    # Auto-detect file_type from filename if not explicitly passed
+    # Auto-detect file_type & expected_period from filename if not explicitly passed
     if not file_type:
         low = os.path.basename(xls_path).lower()
         if "bank" in low:
@@ -602,6 +626,10 @@ def audit_microinvest_xls(
             file_type = "sale_xls"
         else:
             file_type = "purchase_xls"
+    if not expected_period:
+        m_per = re.search(r"(20\d{2})-(\d{2})", os.path.basename(xls_path))
+        if m_per:
+            expected_period = f"{m_per.group(1)}-{m_per.group(2)}"
 
     wb = xlrd.open_workbook(xls_path)
     if "Операции" not in wb.sheet_names() or "Настройка Операции" not in wb.sheet_names():
@@ -703,6 +731,16 @@ def audit_microinvest_xls(
                     errors.append(f"Ред {r+1}: Валутна сметка в КРЕДИТ ({acc_s}) изисква формат 'сума (сума|1|1)', получено: {sum_s}")
 
         # --- Specialized audit by file_type ---
+        if file_type in ("purchase_xls", "sale_xls") and expected_period and doc_type in ("Ф-ра", "ДИ", "КИ"):
+            exp_dt = _to_date(exp_month_val)
+            if exp_dt:
+                exp_ym = f"{exp_dt.year}-{exp_dt.month:02d}"
+                if exp_ym != expected_period:
+                    errors.append(
+                        f"Ред {r+1}: {doc_type} №{doc_num} ({partner}) има 'Месец за експорт'={exp_ym} "
+                        f"вместо отчетния период {expected_period} (ще отиде в грешен ДДС дневник!)"
+                    )
+
         if file_type == "purchase_xls":
             if any(c == "411" or c.startswith("453/2") for c in all_codes):
                 errors.append(f"Ред {r+1}: Сметка за ПРОДАЖБИ ({acc_s}) попаднала във файл за ПОКУПКИ")
