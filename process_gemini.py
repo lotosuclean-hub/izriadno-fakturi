@@ -95,11 +95,11 @@ def call_gemini_vision(image_path: str, own_name: str, own_uic: str, api_key: st
         },
     }
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
     try:
@@ -413,7 +413,7 @@ def main():
     parser = argparse.ArgumentParser(description="Автономна обработка на фактури с Gemini API")
     parser.add_argument("--no-pull", action="store_true", help="Не сваля нови пратки, обработва само наличните в za obrabotka\\")
     parser.add_argument("--server", default=sync.DEFAULT_SERVER, help="Адрес на сървъра")
-    parser.add_argument("--model", default=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"), help="Gemini модел")
+    parser.add_argument("--model", default=os.environ.get("GEMINI_MODEL", "gemini-flash-latest"), help="Gemini модел")
     args = parser.parse_args()
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
