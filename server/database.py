@@ -81,12 +81,22 @@ class PGConnectionWrapper:
 def get_connection():
     db_url = _get_database_url()
     if db_url:
+        import time
         import psycopg2
-        raw_conn = psycopg2.connect(db_url)
-        with raw_conn.cursor() as tz_cur:
-            tz_cur.execute("SET TIME ZONE 'Europe/Sofia'")
-        raw_conn.commit()
-        return PGConnectionWrapper(raw_conn)
+        last_err = None
+        for attempt in range(4):
+            try:
+                raw_conn = psycopg2.connect(db_url, connect_timeout=15)
+                with raw_conn.cursor() as tz_cur:
+                    tz_cur.execute("SET TIME ZONE 'Europe/Sofia'")
+                raw_conn.commit()
+                return PGConnectionWrapper(raw_conn)
+            except psycopg2.OperationalError as e:
+                last_err = e
+                if attempt < 3:
+                    time.sleep(1.5 * (attempt + 1))
+                else:
+                    raise last_err
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
