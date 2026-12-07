@@ -332,8 +332,14 @@ def validate_invoices(rows, own_uic: str = None, chart_of_accounts=None):
         if iban and not is_valid_iban(iban):
             errors.append(f"[IBAN ГРЕШКА] {label}: Невалиден IBAN '{iban}' (грешна MOD-97 контролна сума)!")
 
-        # 4. Номер на фактура & Дубликати
-        if doc_type in ("Ф-ра", "ДИ", "КИ"):
+        # 4. Номер на фактура & Дубликати (игнорираме касовите разплащания 401-509/*, 401-501, 509/*-411, 501-411)
+        acc_expr_chk = str(r.get("Сметки", "")).strip()
+        is_cash_settlement_row = (
+            acc_expr_chk.startswith("401-509")
+            or acc_expr_chk.startswith("401-501")
+            or acc_expr_chk.endswith("-411") and (acc_expr_chk.startswith("509") or acc_expr_chk.startswith("501"))
+        )
+        if doc_type in ("Ф-ра", "ДИ", "КИ") and not is_cash_settlement_row:
             if not (doc_num.isdigit() and len(doc_num) == 10):
                 warnings.append(f"[НОМЕР Ф-РА] {label}: Номерът '{doc_num}' не е стандартни 10 цифри — проверете!")
             key = (eik, doc_num)
@@ -346,13 +352,12 @@ def validate_invoices(rows, own_uic: str = None, chart_of_accounts=None):
         if not _parse_bg_date(date_str):
             errors.append(f"[ДАТА ГРЕШКА] {label}: Невалидна дата '{date_str}'!")
 
-        # 6. Проверка срещу качения индивидуален Сметкоплан на фирмата
+        # 6. Проверка срещу качения индивидуален Сметкоплан на фирмата (цепи по '-' и ';')
         if valid_accounts is not None:
-            acc_expr = str(r.get("Сметки", "")).strip()
-            for part in acc_expr.split("-"):
+            for part in re.split(r"[-;]", acc_expr_chk):
                 acc_code = part.replace("%", "").strip()
                 if acc_code and acc_code not in valid_accounts:
-                    errors.append(f"[СМЕТКОПЛАН ГРЕШКА] {label}: Сметка '{acc_code}' (от '{acc_expr}') НЕ съществува в качения сметкоплан на фирмата!")
+                    errors.append(f"[СМЕТКОПЛАН ГРЕШКА] {label}: Сметка '{acc_code}' (от '{acc_expr_chk}') НЕ съществува в качения сметкоплан на фирмата!")
 
     ok = len(errors) == 0
     return {
@@ -475,10 +480,10 @@ def save_as_model_xls(rows, output_path, export_period: str = None):
         parsed_date = _parse_bg_date(r.get("Дата", ""))
         parsed_doc_date = _parse_bg_date(r.get("Дата на документа", "")) or parsed_date
 
-        # If a prior-month invoice/credit note is included in an open target accounting month,
+        # If a prior-month invoice/credit note (and its paired cash settlement row) is included in an open target accounting month,
         # keep 'Дата на документа' as the original invoice date, but post 'Дата' on the 1st of the target month
         # and set 'Месец за експорт' to the target month so Microinvest places it in the active VAT journal!
-        if target_month_start and doc_type in ("Ф-ра", "ДИ", "КИ") and parsed_date and parsed_date < target_month_start:
+        if target_month_start and doc_type in ("Ф-ра", "ДИ", "КИ", "РКО", "ПКО") and parsed_date and parsed_date < target_month_start:
             parsed_date = target_month_start
 
         # Auto-determine official Microinvest VAT deal type (Col N) if not explicitly provided
@@ -741,16 +746,19 @@ def audit_microinvest_xls(
         if file_type == "purchase_xls":
             if any(c == "411" or c.startswith("453/2") for c in all_codes):
                 errors.append(f"Ред {r+1}: Сметка за ПРОДАЖБИ ({acc_s}) попаднала във файл за ПОКУПКИ")
-            is_cash_settlement = ("401" in dt_codes and cr_has_509)
+            cr_has_cash = cr_has_509 or any(c == "501" or c.startswith("501/") for c in cr_codes)
+            is_cash_settlement = ("401" in dt_codes and cr_has_cash)
             if not is_cash_settlement and doc_num:
                 dkey = (normalize_partner_key(partner), doc_num.lstrip("0") or doc_num)
                 if dkey in seen_docs:
                     errors.append(f"Ред {r+1}: Дублирана фактура №{doc_num} за {partner}")
                 seen_docs.add(dkey)
             if doc_type == "КИ":
-                val_num = _first_float(sum_s)
-                if val_num is not None and val_num > 0:
-                    errors.append(f"Ред {r+1}: Кредитно известие (КИ №{doc_num}) е с положителна сума ({sum_s}) вместо с минус")
+                for sp in sum_s.split(";"):
+                    vn = _first_float(sp)
+                    if vn is not None and vn > 0:
+                        errors.append(f"Ред {r+1}: Кредитно известие (КИ №{doc_num}) съдържа положителна сума ({sum_s}) вместо минус")
+                        break
                 exp_dt = _to_date(exp_month_val)
                 if expected_period and doc_dt_obj:
                     doc_ym = f"{doc_dt_obj.year}-{doc_dt_obj.month:02d}"
@@ -766,7 +774,14 @@ def audit_microinvest_xls(
                 errors.append(f"Ред {r+1}: Сметка за ПОКУПКИ ({acc_s}) попаднала във файл за ПРОДАЖБИ")
             if any(c.startswith("453/2") for c in all_codes) and deal_type and not deal_type.startswith("7"):
                 warnings.append(f"Ред {r+1}: Необичаен 'Вид сделка' за продажба с ДДС: '{deal_type}'")
-            is_cash_receipt = (dt_has_509 and "411" in cr_codes)
+            if doc_type == "КИ":
+                for sp in sum_s.split(";"):
+                    vn = _first_float(sp)
+                    if vn is not None and vn > 0:
+                        errors.append(f"Ред {r+1}: Кредитно известие за продажба (КИ №{doc_num}) съдържа положителна сума ({sum_s}) вместо минус")
+                        break
+            dt_has_cash = dt_has_509 or any(c == "501" or c.startswith("501/") for c in dt_codes)
+            is_cash_receipt = (dt_has_cash and "411" in cr_codes)
             if not is_cash_receipt and doc_num:
                 dkey = (normalize_partner_key(partner), doc_num.lstrip("0") or doc_num)
                 if dkey in seen_docs:

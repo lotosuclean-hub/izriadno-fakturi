@@ -15,9 +15,17 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
+
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
@@ -25,6 +33,13 @@ sys.path.insert(0, BASE_DIR)
 import engine
 import ledger
 import sync
+
+
+def _atomic_write_json(path: str, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
 
 
 def load_dotenv(env_path: str = None):
@@ -96,26 +111,45 @@ def call_gemini_vision(image_path: str, own_name: str, own_uic: str, api_key: st
     }
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="ignore")
-        raise RuntimeError(f"Gemini API HTTP {e.code}: {err_body[:400]}")
+    last_err = None
+    raw = None
+    for attempt in range(3):
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+                break
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="ignore")
+            last_err = RuntimeError(f"Gemini API HTTP {e.code}: {err_body[:400]}")
+            if e.code in (429, 500, 502, 503, 504) and attempt < 2:
+                time.sleep(2.0 * (attempt + 1))
+                continue
+            raise last_err
+        except Exception as e:
+            last_err = e
+            if attempt < 2:
+                time.sleep(2.0 * (attempt + 1))
+                continue
+            raise last_err
 
-    candidates = raw.get("candidates") or []
+    candidates = (raw or {}).get("candidates") or []
     if not candidates:
         raise RuntimeError(f"Празен отговор от Gemini API: {raw}")
     text = candidates[0]["content"]["parts"][0]["text"].strip()
     # Strip optional code fences if model ever wraps JSON
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.S).strip()
-    return json.loads(text)
+    parsed = json.loads(text)
+    if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+        parsed = parsed[0]
+    if not isinstance(parsed, dict):
+        raise RuntimeError(f"Gemini върна невалиден JSON тип ({type(parsed).__name__})")
+    return parsed
 
 
 def build_microinvest_rows(parsed: dict, manifest: dict, memory: dict, target_period: str) -> tuple:
@@ -136,35 +170,53 @@ def build_microinvest_rows(parsed: dict, manifest: dict, memory: dict, target_pe
     pay = (parsed.get("payment_method") or "cash").strip().lower()
     partner_raw = (parsed.get("partner_name") or "Неразпознат").strip()
     eik = re.sub(r"\D", "", str(parsed.get("partner_eik") or ""))
-    vat_num = (parsed.get("partner_vat") or (f"BG{eik}" if eik else "")).strip()
+    # NEVER fabricate BG{eik} when supplier is not VAT-registered (vat == 0 and partner_vat empty)!
+    raw_vat_num = (parsed.get("partner_vat") or "").strip()
+    vat_num = raw_vat_num if raw_vat_num else (f"BG{eik}" if (eik and abs(vat) >= 0.005) else "")
     iban = (parsed.get("partner_iban") or "").strip()
     doc_num = re.sub(r"\D", "", str(parsed.get("invoice_num") or "")).zfill(10) if parsed.get("invoice_num") else ""
     date_str = (parsed.get("date") or "").strip()
     loc_name = manifest.get("location_name") or "Обект 1"
     loc_code = (manifest.get("location_code") or "O1").upper()
 
-    # Determine accounts for this location (Druzhba O1 vs Slavyanska O2 vs generic)
-    exp_rules = memory.get("expense_rules_by_location", {}).get("O1_druzhba" if loc_code == "O1" else "", {})
+    # Determine accounts for this location dynamically (supports O1 Druzhba, O2 Slavyanska, and any other company)
+    loc_rules_map = memory.get("expense_rules_by_location", {})
+    exp_rules = {}
+    for rk, rv in loc_rules_map.items():
+        if rk.upper().startswith(loc_code + "_") or rk.upper() == loc_code:
+            exp_rules = rv
+            break
+
     stock_acc = exp_rules.get("stock", {}).get("account") or manifest.get("stock_account") or "304/1/1"
-    vat_purch_acc = exp_rules.get("vat_purchase") or ("453/1/2" if loc_code == "O1" and manifest.get("uic") == "131333961" else manifest.get("vat_purchase_account") or "453/1")
-    vat_sale_acc = exp_rules.get("vat_sale") or ("453/2/2" if loc_code == "O1" and manifest.get("uic") == "131333961" else "453/2")
+    vat_purch_acc = exp_rules.get("vat_purchase") or manifest.get("vat_purchase_account") or ("453/1/2" if loc_code == "O1" and manifest.get("uic") == "131333961" else "453/1")
+    vat_sale_acc = exp_rules.get("vat_sale") or ("453/2/2" if loc_code == "O1" and manifest.get("uic") == "131333961" else ("453/2/1" if loc_code == "O2" and manifest.get("uic") == "131333961" else "453/2"))
     rev_acc = manifest.get("revenue_account") or "702/1/1"
-    cash_acc = exp_rules.get("cash_account", {}).get("account") or "509/1"
+    cash_acc = exp_rules.get("cash_account", {}).get("account") or ("509/1" if manifest.get("uic") == "131333961" else "501")
+    cash_is_currency = cash_acc.startswith("509/")
+    cash_sum_str = f"{total:.2f} ({total:.2f}|1|1)" if cash_is_currency else f"{total:.2f}"
+    has_vat = abs(vat) >= 0.005
 
     export_month_str = f"01.{target_period[5:7]}.{target_period[:4]}"
     rows = []
 
     if direction == "sale":
         file_type = "sale_xls"
-        doc_category = "sale"
+        doc_category = "credit_note" if doc_type == "КИ" else "sale"
         resolved = engine.resolve_partner_accounting(memory, partner_raw, vat_account=vat_sale_acc, fallback_account=rev_acc, side="sale")
         partner = resolved["official_name"]
         cr_acc = resolved["account"] or rev_acc
         is_mat = cr_acc.startswith("304/") or cr_acc == "702/1/1"
-        sum_main = f"{net:.2f}(1|{net:.2f});{vat:.2f}" if is_mat else f"{net:.2f};{vat:.2f}"
+        if has_vat:
+            sum_main = f"{net:.2f}(1|{net:.2f});{vat:.2f}" if is_mat else f"{net:.2f};{vat:.2f}"
+            acc_main = f"411-{cr_acc};{vat_sale_acc}"
+            deal_main = "7 - Облагаеми доставки с 20% ДДС"
+        else:
+            sum_main = f"{total:.2f}(1|{total:.2f})" if is_mat else f"{total:.2f}"
+            acc_main = f"411-{cr_acc}"
+            deal_main = "1 - Вътрешен оборот"
         rows.append({
             "Сума*": sum_main,
-            "Сметки": f"411-{cr_acc};{vat_sale_acc}",
+            "Сметки": acc_main,
             "Дата": date_str,
             "Партньор": partner,
             "Булстат/ЕИК": eik,
@@ -176,13 +228,13 @@ def build_microinvest_rows(parsed: dict, manifest: dict, memory: dict, target_pe
             "Основание": resolved.get("reason") or "продажба",
             "Забележка": loc_name,
             "Втора забележка": pay,
-            "Вид сделка": "7 - Облагаеми доставки с 20% ДДС",
+            "Вид сделка": deal_main,
             "VIES": 1,
             "Месец за експорт": export_month_str,
         })
         if pay == "cash":
             rows.append({
-                "Сума*": f"{total:.2f} ({total:.2f}|1|1)",
+                "Сума*": cash_sum_str,
                 "Сметки": f"{cash_acc}-411",
                 "Дата": date_str,
                 "Партньор": partner,
@@ -207,20 +259,27 @@ def build_microinvest_rows(parsed: dict, manifest: dict, memory: dict, target_pe
     cat_hint = (parsed.get("category_hint") or "stock").lower()
     fallback_dt = stock_acc
     if cat_hint == "consumables":
-        fallback_dt = exp_rules.get("consumables_and_electricity", {}).get("account") or "601/2"
+        fallback_dt = exp_rules.get("consumables_and_electricity", {}).get("account") or ("601/1" if loc_code == "O2" else "601/2")
     elif cat_hint == "services":
-        fallback_dt = exp_rules.get("services", {}).get("account") or "602/5/2"
+        fallback_dt = exp_rules.get("services", {}).get("account") or ("602/5/1" if loc_code == "O2" else "602/5/2")
 
     resolved = engine.resolve_partner_accounting(memory, partner_raw, vat_account=vat_purch_acc, fallback_account=fallback_dt, side="purchase")
     partner = resolved["official_name"]
     dt_acc = resolved["account"] or fallback_dt
     reason = "сторно стока" if doc_type == "КИ" else (resolved.get("reason") or "стока")
     is_mat = dt_acc.startswith("304/")
-    sum_main = f"{net:.2f}(1|{net:.2f});{vat:.2f}" if is_mat else f"{net:.2f};{vat:.2f}"
+    if has_vat:
+        sum_main = f"{net:.2f}(1|{net:.2f});{vat:.2f}" if is_mat else f"{net:.2f};{vat:.2f}"
+        acc_main = f"{dt_acc};{vat_purch_acc}-401"
+        deal_main = "2 - Получени доставки, ВОП с право на ПДК"
+    else:
+        sum_main = f"{total:.2f}(1|{total:.2f})" if is_mat else f"{total:.2f}"
+        acc_main = f"{dt_acc}-401"
+        deal_main = "1 - Вътрешен оборот"
 
     rows.append({
         "Сума*": sum_main,
-        "Сметки": f"{dt_acc};{vat_purch_acc}-401",
+        "Сметки": acc_main,
         "Дата": date_str,
         "Партньор": partner,
         "Булстат/ЕИК": eik,
@@ -232,13 +291,13 @@ def build_microinvest_rows(parsed: dict, manifest: dict, memory: dict, target_pe
         "Основание": reason,
         "Забележка": loc_name,
         "Втора забележка": pay,
-        "Вид сделка": "2 - Получени доставки, ВОП с право на ПДК",
+        "Вид сделка": deal_main,
         "VIES": 1,
         "Месец за експорт": export_month_str,
     })
     if pay == "cash":
         rows.append({
-            "Сума*": f"{total:.2f} ({total:.2f}|1|1)",
+            "Сума*": cash_sum_str,
             "Сметки": f"401-{cash_acc}",
             "Дата": date_str,
             "Партньор": partner,
@@ -273,8 +332,9 @@ def resolve_target_period(date_str: str, manifest: dict, doc_type: str, directio
         months_diff = (cur_ym[0] - y) * 12 + (cur_ym[1] - m)
         if months_diff > 1 or today.day > cutoff:
             if direction == "sale" or doc_type == "КИ":
-                print(f"  [!] ВНИМАНИЕ: {doc_type} ({direction}) от {date_str} след ДДС срок ({cutoff}-то число) -> проверете със счетоводителя!")
-            y, m = cur_ym
+                print(f"  [!] ВНИМАНИЕ: {doc_type} ({direction}) от {date_str} след ДДС срок ({cutoff}-то число) -> остава в {y}-{m:02d} за решение от счетоводителя!")
+            else:
+                y, m = cur_ym
     return f"{y}-{m:02d}"
 
 
@@ -302,8 +362,9 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
         img_path = os.path.join(pkg_dir, zip_fn)
         if not os.path.exists(img_path):
             continue
-        if not zip_fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
-            print(f"  [Пропуснат не-изображение] {zip_fn}")
+        if not zip_fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".pdf")):
+            print(f"  [Пропуснат неподдържан формат] {zip_fn}")
+            skipped.append((zip_fn, "Неподдържан файлов формат"))
             continue
 
         print(f"  -> Четене на {zip_fn} (doc_id={dmeta['doc_id']})...")
@@ -319,12 +380,18 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
             skipped.append((zip_fn, parsed.get("notes", "Нечетлив")))
             continue
 
-        # Math sanity check
+        # Math & zero-total sanity check (blocks broken/incomplete page-1 without totals from polluting ledger)
         net = float(parsed.get("net_amount") or 0)
         vat = float(parsed.get("vat_amount") or 0)
         tot = float(parsed.get("total_amount") or 0)
+        if abs(tot) < 0.01:
+            print(f"  [Пропуснат — нулева сума / междинна страница] {zip_fn}: {parsed.get('notes', '')}")
+            skipped.append((zip_fn, "Нулева сума или междинна страница без тотал"))
+            continue
         if abs((net + vat) - tot) > 0.05:
-            print(f"  [ВНИМАНИЕ математика] {zip_fn}: {net:.2f} + {vat:.2f} != {tot:.2f} — проверете ръчно!")
+            print(f"  [БЛОКИРАН математическо разминаване] {zip_fn}: {net:.2f} + {vat:.2f} != {tot:.2f} — иска ръчна проверка!")
+            skipped.append((zip_fn, f"Математическо разминаване {net:.2f}+{vat:.2f}!={tot:.2f}"))
+            continue
 
         target_period = resolve_target_period(parsed.get("date", ""), manifest, parsed.get("doc_type", "Ф-ра"), parsed.get("direction", "purchase"))
         file_type, doc_category, partner, total_amt, inv_rows = build_microinvest_rows(parsed, manifest, memory, target_period)
@@ -357,7 +424,7 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
         seen_in_batch = set()
         for r in new_rows:
             k = (str(r.get("Булстат/ЕИК", "")).strip(), str(r.get("Документ", "")).strip())
-            is_cash_row = r.get("Сметки", "").startswith("401-509") or r.get("Сметки", "").endswith("-411")
+            is_cash_row = r.get("Сметки", "").startswith(("401-509", "401-501")) or r.get("Сметки", "").endswith("-411")
             if not is_cash_row:
                 if k[0] and k[1] and k in existing_keys:
                     print(f"  [ДУБЛИКАТ пропуснат] {r.get('Партньор')} №{k[1]}")
@@ -371,10 +438,12 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
                     continue
             existing.append(r)
 
-        json.dump(existing, open(ledger_file, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+        _atomic_write_json(ledger_file, existing)
         m_copy = dict(manifest)
         m_copy["year"], m_copy["month"] = y, m
-        json.dump(m_copy, open(os.path.join(open_dir, "manifest.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+        _atomic_write_json(os.path.join(open_dir, "manifest.json"), m_copy)
+        if os.path.exists(coa_path):
+            shutil.copyfile(coa_path, os.path.join(open_dir, "smetkoplan.json"))
 
         type_prefix = "Prodajbi" if file_type == "sale_xls" else "Pokupki"
         out_xls = os.path.join(open_dir, f"OPEN_{type_prefix}_{manifest['uic']}_{manifest['location_code']}_{period}.xls")
@@ -391,23 +460,28 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
         else:
             print(f"  [ОДИТ OK] {out_xls} (+{added_docs} нови фактури, общо {len(existing)} реда, 0 грешки)")
 
-    # Archive successfully processed images on izriadno.com
-    for item in to_archive:
-        try:
-            resp = sync.archive_document(
-                server, item["doc_id"], item["partner"], item["doc_num"],
-                item["date"], item["total"], doc_category=item["doc_category"],
-                accounting_period=item.get("accounting_period")
-            )
-            print(f"  [АРХИВИРАН] {resp.get('archived_name')}")
-        except Exception as e:
-            print(f"  [Грешка при архивиране doc {item['doc_id']}] {e}")
+    # Archive successfully processed images on izriadno.com ONLY if audit passed!
+    archive_errors = 0
+    if all_audited_ok:
+        for item in to_archive:
+            try:
+                resp = sync.archive_document(
+                    server, item["doc_id"], item["partner"], item["doc_num"],
+                    item["date"], item["total"], doc_category=item["doc_category"],
+                    accounting_period=item.get("accounting_period")
+                )
+                print(f"  [АРХИВИРАН] {resp.get('archived_name')}")
+            except Exception as e:
+                print(f"  [Грешка при архивиране doc {item['doc_id']}] {e}")
+                archive_errors += 1
+    else:
+        print("  [!] Снимките НЕ са архивирани, защото одитът откри грешки — поправете ги първо!")
 
-    if all_audited_ok and not skipped:
+    if all_audited_ok and not skipped and archive_errors == 0:
         with open(done_marker, "w", encoding="utf-8") as f:
             f.write(datetime.datetime.now().isoformat() + "\n")
-    elif skipped:
-        print(f"  [!] Има {len(skipped)} пропуснати/нечетливи файла — виж по-горе.")
+    elif skipped or archive_errors:
+        print(f"  [!] Има {len(skipped)} пропуснати/нечетливи файла и {archive_errors} грешки при архивиране — виж по-горе.")
 
 
 def main():

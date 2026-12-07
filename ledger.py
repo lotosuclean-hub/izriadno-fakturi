@@ -111,9 +111,8 @@ def route_and_record_invoices(manifest: dict, rows: list, file_type: str = "purc
                     print(
                         f"⚠️ [ВНИМАНИЕ — {doc_type or file_type} след ДДС срок {vat_cutoff_day}-то число] "
                         f"Документ №{r.get('Документ')} ({r.get('Партньор')}, дата {dt.strftime('%d.%m.%Y') if dt else ''}) "
-                        f"е от предходен период {m:02d}.{y} — проверете със счетоводителя преди подаване!"
+                        f"е от предходен период {m:02d}.{y} — остава в оригиналния си период за решение от счетоводителя!"
                     )
-                    y, m = cur_ym
         by_period.setdefault((y, m), []).append(r)
 
     results = []
@@ -129,14 +128,18 @@ def route_and_record_invoices(manifest: dict, rows: list, file_type: str = "purc
             tmp_dir = os.path.join(DIR_ARCHIVE, "dopulnitelni", f"{manifest['uic']}_{manifest['location_code']}_{inv_y}-{inv_m:02d}")
             os.makedirs(tmp_dir, exist_ok=True)
             out_path = os.path.join(tmp_dir, fname)
-            engine.save_as_model_xls(period_rows, out_path)
+            engine.save_as_model_xls(period_rows, out_path, export_period=f"{inv_y}-{inv_m:02d}")
+            aud = engine.audit_microinvest_xls(out_path, chart_of_accounts=chart_of_accounts, file_type=file_type, expected_period=f"{inv_y}-{inv_m:02d}")
+            if not aud["ok"]:
+                raise ValueError(f"Одитът блокира допълнителен файл {fname}:\n" + "\n".join(aud["errors"]))
 
             with open(out_path, "rb") as fp:
                 xls_bytes = fp.read()
 
+            uniq_cnt = sum(1 for r in period_rows if not (str(r.get("Сметки", "")).startswith(("401-509", "401-501")) or str(r.get("Сметки", "")).endswith("-411")))
             resp = _upload_monthly_xls(
                 server, manifest, inv_y, inv_m, file_type, fname, xls_bytes,
-                doc_count=len(period_rows), is_supplementary=True
+                doc_count=uniq_cnt or len(period_rows), is_supplementary=True
             )
             print(f"⚠️ [ЗАТВОРЕН {inv_m:02d}.{inv_y}] Изпратена ДОПЪЛНИТЕЛНА пратка ({len(period_rows)} бр.): {resp.get('message')}")
             results.append({"period": f"{inv_y}-{inv_m:02d}", "mode": "supplementary_sent", "count": len(period_rows), "filename": fname})
@@ -198,6 +201,7 @@ def close_month_all(year: int, month: int, server: str = sync.DEFAULT_SERVER):
     os.makedirs(DIR_ARCHIVE, exist_ok=True)
     target_period = f"{year}-{month:02d}"
     uploaded_count = 0
+    any_failed = False
 
     for root, _, files in os.walk(DIR_OPEN):
         if os.path.basename(root) != target_period or "manifest.json" not in files:
@@ -205,6 +209,14 @@ def close_month_all(year: int, month: int, server: str = sync.DEFAULT_SERVER):
 
         with open(os.path.join(root, "manifest.json"), "r", encoding="utf-8") as mf:
             manifest = json.load(mf)
+
+        coa = None
+        coa_path = os.path.join(root, "smetkoplan.json")
+        if os.path.exists(coa_path):
+            try:
+                coa = json.load(open(coa_path, "r", encoding="utf-8"))
+            except Exception:
+                coa = None
 
         ledger_files = [f for f in files if f.startswith("ledger_") and f.endswith(".json")]
         all_ok = True
@@ -221,7 +233,7 @@ def close_month_all(year: int, month: int, server: str = sync.DEFAULT_SERVER):
             engine.save_as_model_xls(rows, final_path, export_period=target_period)
 
             # Mandatory Pre-Upload Audit for purchases, sales & bank statements before releasing to accountant
-            audit = engine.audit_microinvest_xls(final_path, file_type=file_type, expected_period=target_period)
+            audit = engine.audit_microinvest_xls(final_path, chart_of_accounts=coa, file_type=file_type, expected_period=target_period)
             for w in audit.get("warnings", [])[:10]:
                 print(f"[AUDIT WARNING] {final_name}: {w}")
             if not audit["ok"]:
@@ -229,21 +241,24 @@ def close_month_all(year: int, month: int, server: str = sync.DEFAULT_SERVER):
                 for err in audit["errors"][:15]:
                     print(f"   - {err}")
                 all_ok = False
+                any_failed = True
                 continue
 
             with open(final_path, "rb") as fp:
                 xls_bytes = fp.read()
 
+            uniq_cnt = sum(1 for r in rows if not (str(r.get("Сметки", "")).startswith(("401-509", "401-501")) or str(r.get("Сметки", "")).endswith("-411")))
             try:
                 resp = _upload_monthly_xls(
                     server, manifest, year, month, file_type, final_name, xls_bytes,
-                    doc_count=len(rows), is_supplementary=False
+                    doc_count=uniq_cnt or len(rows), is_supplementary=False
                 )
                 print(f"[OK] {resp.get('message')}")
                 uploaded_count += 1
             except Exception as e:
                 print(f"[ERROR] {manifest['company_name']} / {manifest['location_name']}: {e}")
                 all_ok = False
+                any_failed = True
 
         if all_ok:
             rel = os.path.relpath(root, DIR_OPEN)
@@ -254,7 +269,11 @@ def close_month_all(year: int, month: int, server: str = sync.DEFAULT_SERVER):
             shutil.move(root, dst)
             print(f"  -> Архивиран месец: {dst}")
 
-    # Mark month CLOSED globally across ALL locations on server
+    if any_failed or uploaded_count == 0:
+        print(f"⚠️ Месец {target_period} НЕ е затворен на сървъра (грешки: {any_failed}, качени файлове: {uploaded_count}). Оправете грешките и пуснете отново!")
+        return
+
+    # Mark month CLOSED globally across ALL locations on server ONLY when every file passed audit & upload
     close_url = f"{server.rstrip('/')}/api/admin/close-month/{year}/{month}"
     req = urllib.request.Request(close_url, data=b"", headers=sync.admin_headers(), method="POST")
     with urllib.request.urlopen(req, timeout=20) as r:
