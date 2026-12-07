@@ -251,8 +251,8 @@ def auth_me(request: Request):
     return {"authenticated": True, "user": user}
 
 @app.post("/api/auth/logout")
-def auth_logout(response: Response):
-    clear_session_cookie(response)
+def auth_logout(request: Request, response: Response):
+    clear_session_cookie(response, request)
     return {"success": True}
 
 class ChangePasswordRequest(BaseModel):

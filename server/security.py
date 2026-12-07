@@ -85,7 +85,16 @@ def clear_session_cookie(response: Response, request: Request = None):
     if request is not None:
         proto = request.headers.get("x-forwarded-proto", request.url.scheme)
         is_https = (proto == "https")
-    response.delete_cookie(key=COOKIE_NAME, path="/", httponly=True, samesite="lax", secure=is_https)
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value="",
+        max_age=0,
+        expires=0,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+        path="/",
+    )
 
 
 # In-memory sliding-window rate limiter (protects /api/auth/login and /api/auth/pin-login from brute-force)
