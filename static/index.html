@@ -98,6 +98,25 @@
     html.light-theme .text-white {
       color: #0f172a !important;
     }
+    /* Lighten dark-tinted colored panels & buttons in Light Theme so dark text has crisp contrast */
+    html.light-theme [class*="bg-indigo-9"] {
+      background-color: #eef2ff !important;
+    }
+    html.light-theme [class*="bg-emerald-9"] {
+      background-color: #ecfdf5 !important;
+    }
+    html.light-theme [class*="bg-amber-9"] {
+      background-color: #fffbeb !important;
+    }
+    html.light-theme [class*="bg-rose-9"] {
+      background-color: #fff1f2 !important;
+    }
+    html.light-theme [class*="bg-blue-9"] {
+      background-color: #eff6ff !important;
+    }
+    html.light-theme [class*="bg-cyan-9"] {
+      background-color: #ecfeff !important;
+    }
     html.light-theme .hover\:bg-indigo-600:hover,
     html.light-theme .hover\:bg-indigo-600\/90:hover {
       background-color: #4f46e5 !important;
@@ -107,7 +126,16 @@
       background-color: #059669 !important;
       color: #ffffff !important;
     }
+    html.light-theme .hover\:bg-cyan-600:hover {
+      background-color: #0891b2 !important;
+      color: #ffffff !important;
+    }
+    html.light-theme .hover\:bg-rose-600:hover {
+      background-color: #e11d48 !important;
+      color: #ffffff !important;
+    }
     /* Keep white text ONLY on actual solid dark/colored buttons & gradients (never on hover:* or /20 translucent classes!) */
+    html.light-theme .bg-indigo-500,
     html.light-theme .bg-indigo-600,
     html.light-theme .bg-emerald-600,
     html.light-theme .bg-cyan-600,
@@ -117,6 +145,7 @@
     html.light-theme [class*="bg-gradient-to-"] {
       color: #ffffff !important;
     }
+    html.light-theme .bg-indigo-500 *,
     html.light-theme .bg-indigo-600 *,
     html.light-theme .bg-emerald-600 *,
     html.light-theme .bg-cyan-600 *,
@@ -126,7 +155,9 @@
     html.light-theme [class*="bg-gradient-to-"] *,
     html.light-theme .hover\:bg-indigo-600:hover *,
     html.light-theme .hover\:bg-indigo-600\/90:hover *,
-    html.light-theme .hover\:bg-emerald-600:hover * {
+    html.light-theme .hover\:bg-emerald-600:hover *,
+    html.light-theme .hover\:bg-cyan-600:hover *,
+    html.light-theme .hover\:bg-rose-600:hover * {
       color: #ffffff !important;
     }
     html.light-theme .text-slate-100,
@@ -140,26 +171,37 @@
     html.light-theme .text-slate-500 {
       color: #475569 !important;
     }
+    html.light-theme .text-emerald-200,
     html.light-theme .text-emerald-300,
     html.light-theme .text-emerald-400 {
       color: #047857 !important;
     }
+    html.light-theme .text-indigo-200,
     html.light-theme .text-indigo-300,
     html.light-theme .text-indigo-400 {
-      color: #4338ca !important;
+      color: #3730a3 !important;
     }
+    html.light-theme .text-blue-200,
+    html.light-theme .text-blue-300,
+    html.light-theme .text-blue-400 {
+      color: #1d4ed8 !important;
+    }
+    html.light-theme .text-cyan-200,
     html.light-theme .text-cyan-300,
     html.light-theme .text-cyan-400 {
       color: #0e7490 !important;
     }
+    html.light-theme .text-amber-200,
     html.light-theme .text-amber-300,
     html.light-theme .text-amber-400 {
       color: #b45309 !important;
     }
+    html.light-theme .text-purple-200,
     html.light-theme .text-purple-300,
     html.light-theme .text-purple-400 {
       color: #7e22ce !important;
     }
+    html.light-theme .text-rose-200,
     html.light-theme .text-rose-300,
     html.light-theme .text-rose-400 {
       color: #be123c !important;
