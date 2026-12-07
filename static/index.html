@@ -235,7 +235,7 @@
   <!-- ========================================== -->
   <!-- TOP APP HEADER                             -->
   <!-- ========================================== -->
-  <header class="max-w-6xl w-full mx-auto mb-6 bg-slate-900/90 border border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4 shadow-xl backdrop-blur-md">
+  <header class="max-w-7xl w-full mx-auto mb-6 bg-slate-900/90 border border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4 shadow-xl backdrop-blur-md">
     <div class="flex items-center gap-3 cursor-pointer" onclick="showLandingPage()">
       <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-emerald-500 flex items-center justify-center font-bold text-white text-lg shadow-md">
         И
@@ -276,7 +276,7 @@
   <!-- ========================================== -->
   <!-- MAIN WORKSPACE                             -->
   <!-- ========================================== -->
-  <main class="max-w-6xl w-full mx-auto flex-1">
+  <main class="max-w-7xl w-full mx-auto flex-1">
 
     <!-- ========================================== -->
     <!-- VIEW 0: INITIAL LANDING / WELCOME PAGE     -->
@@ -486,54 +486,82 @@
         <div id="acc-late-alerts-list" class="space-y-2"></div>
       </div>
       
-      <!-- TOP 4-COLUMN SYMMETRIC CARD GRID (Matches the 4 Ready Export Cards below 1:1!) -->
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- TWO-COLUMN LAYOUT: Left Companies Sidebar + Right Selected Company Workspace -->
+      <div class="flex flex-col lg:flex-row gap-5 items-start">
 
-        <!-- TOP CARD 1: Фирма и Обекти -->
-        <div class="bg-slate-900/90 p-5 rounded-2xl border border-indigo-500/35 shadow-xl flex flex-col justify-between gap-3">
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <span class="text-2xl">🏢</span>
-                <div>
-                  <h3 class="font-bold text-sm text-white leading-tight">Фирма и обекти</h3>
-                  <p id="acc-portal-comp-uic" class="text-[10px] font-mono text-slate-400">ЕИК 131333961</p>
-                </div>
-              </div>
-              <button id="acc-portal-coa-badge" onclick="openEditCompanyModal()" class="text-[10px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-semibold transition-colors shrink-0" title="Сметкоплан на фирмата">
-                ⚠️ Сметкоплан
-              </button>
-            </div>
-
-            <select id="acc-company-select" onchange="selectCompany(this.value)" class="w-full bg-slate-950 border border-slate-700 hover:border-indigo-500 focus:border-indigo-500 text-white text-xs font-bold rounded-xl px-2.5 py-2 outline-none transition-colors cursor-pointer">
-              <option value="1">ЛОТОС Ю ЕООД</option>
-            </select>
-
-            <p class="text-[10px] text-slate-400 truncate" title="МОЛ и IBAN">
-              МОЛ: <span id="acc-portal-comp-mol" class="text-slate-300">Юлия Станева</span> • <span id="acc-portal-comp-iban" class="font-mono text-slate-400">BG62STSA...</span>
-            </p>
-
-            <!-- Objects Pills -->
-            <div id="acc-objects-nav" class="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800 text-[11px]">
-              <button class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold shadow">Обект 1</button>
-              <button class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white">Обект 2</button>
-            </div>
+        <!-- LEFT SIDEBAR: Vertical Companies List (names only + green dot for ready files) -->
+        <aside class="w-full lg:w-64 xl:w-72 shrink-0 lg:sticky lg:top-4 bg-slate-900/90 border border-slate-700/80 rounded-2xl p-4 shadow-xl space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="font-bold text-sm text-white flex items-center gap-2">
+              <span>🏢</span> Фирми
+            </h3>
+            <span id="acc-sidebar-count" class="text-[11px] font-mono font-bold text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 rounded-full">0</span>
           </div>
 
-          <!-- Compact Company Actions -->
-          <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800/80 text-[11px]">
-            <button onclick="openEditCompanyModal()" class="py-1.5 px-2 rounded-lg bg-indigo-950/60 hover:bg-indigo-600/40 text-indigo-300 hover:text-white border border-indigo-500/30 font-semibold transition-colors" title="Редактирай фирма и обекти">
-              ✏️ Ред.
-            </button>
-            <button onclick="promptAddNewCompany()" class="py-1.5 px-2 rounded-lg bg-emerald-950/50 hover:bg-emerald-600/40 text-emerald-300 hover:text-white border border-emerald-500/30 font-semibold transition-colors" title="Добави нова клиентска фирма">
+          <div class="relative">
+            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
+            <input
+              type="text"
+              id="acc-sidebar-search"
+              oninput="renderAccountantCompaniesSidebar()"
+              placeholder="Търси фирма..."
+              class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl pl-8 pr-2.5 py-1.5 text-xs text-white outline-none"
+            />
+          </div>
+
+          <!-- Hidden select preserved for internal JS compatibility -->
+          <select id="acc-company-select" onchange="selectCompany(this.value)" class="hidden">
+            <option value="1">ЛОТОС Ю ЕООД</option>
+          </select>
+
+          <!-- Vertical list of company names one under another -->
+          <div id="acc-companies-sidebar-list" class="space-y-1.5 max-h-[55vh] lg:max-h-[62vh] overflow-y-auto pr-0.5">
+            <p class="text-xs text-slate-500 py-4 text-center">Зареждане...</p>
+          </div>
+
+          <!-- Add / Import Company Actions -->
+          <div class="grid grid-cols-2 gap-1.5 pt-2.5 border-t border-slate-800/80 text-[11px]">
+            <button onclick="promptAddNewCompany()" class="py-1.5 px-2 rounded-xl bg-emerald-950/50 hover:bg-emerald-600/40 text-emerald-300 hover:text-white border border-emerald-500/30 font-semibold transition-colors" title="Добави нова клиентска фирма">
               ➕ Нова
             </button>
             <input type="file" id="acc-import-excel-input" accept=".xls,.xlsx,.csv" class="hidden" onchange="handleImportCompaniesExcel(this)">
-            <button onclick="document.getElementById('acc-import-excel-input').click()" class="py-1.5 px-2 rounded-lg bg-amber-950/50 hover:bg-amber-600/40 text-amber-300 hover:text-white border border-amber-500/30 font-semibold transition-colors" title="Импорт фирми от Excel">
+            <button onclick="document.getElementById('acc-import-excel-input').click()" class="py-1.5 px-2 rounded-xl bg-amber-950/50 hover:bg-amber-600/40 text-amber-300 hover:text-white border border-amber-500/30 font-semibold transition-colors" title="Импорт фирми от Excel">
               📥 Excel
             </button>
           </div>
-        </div>
+        </aside>
+
+        <!-- RIGHT MAIN WORKSPACE FOR THE SELECTED COMPANY -->
+        <div class="flex-1 min-w-0 w-full space-y-5">
+
+          <!-- Selected Company Header Bar (Name, EIK, Objects & Edit Button) -->
+          <div class="bg-slate-900/90 p-4 rounded-2xl border border-indigo-500/35 shadow-xl flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 id="acc-portal-comp-name" class="font-extrabold text-base md:text-lg text-white leading-tight truncate">ЛОТОС Ю ЕООД</h2>
+                <span id="acc-portal-comp-uic" class="text-[11px] font-mono text-slate-300 bg-slate-950 border border-slate-700 px-2 py-0.5 rounded-lg">ЕИК 131333961</span>
+                <button id="acc-portal-coa-badge" onclick="openEditCompanyModal()" class="text-[10px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-semibold transition-colors shrink-0" title="Сметкоплан на фирмата">
+                  ⚠️ Сметкоплан
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-400 truncate" title="МОЛ и IBAN">
+                МОЛ: <span id="acc-portal-comp-mol" class="text-slate-300">Юлия Станева</span> • <span id="acc-portal-comp-iban" class="font-mono text-slate-400">BG62STSA...</span>
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <!-- Objects Pills -->
+              <div id="acc-objects-nav" class="flex flex-wrap items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-[11px]">
+                <button class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold shadow">Обект 1</button>
+              </div>
+              <button onclick="openEditCompanyModal()" class="py-1.5 px-3 rounded-xl bg-indigo-950/60 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/35 text-xs font-semibold transition-colors shrink-0" title="Редактирай фирма, обекти и ДДС срок">
+                ✏️ Редакция
+              </button>
+            </div>
+          </div>
+
+          <!-- TOP 3-COLUMN SYMMETRIC ACTION CARDS (Качени фактури, Дигитален Архив, Сверка на фактури) -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
 
         <!-- TOP CARD 2: Входяща папка (Качени фактури за месеца) -->
         <div class="bg-slate-900/90 p-5 rounded-2xl border border-slate-800 shadow-xl flex flex-col justify-between gap-3">
@@ -925,6 +953,9 @@
           </div>
         </div>
       </div>
+
+        </div> <!-- END RIGHT MAIN WORKSPACE -->
+      </div> <!-- END TWO-COLUMN LAYOUT -->
 
     </section>
 
@@ -2622,9 +2653,10 @@
               STATE.companyId = accountantCompanies[0].id;
             }
             sel.innerHTML = accountantCompanies.map(c =>
-              `<option value="${c.id}" ${c.id === STATE.companyId ? 'selected' : ''}>${c.name}</option>`
+              `<option value="${c.id}" ${c.id === STATE.companyId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
             ).join('');
           }
+          renderAccountantCompaniesSidebar();
         }
       } catch (e) {
         console.warn('Error loading companies list:', e);
@@ -2632,6 +2664,42 @@
       await loadCompanyDetails(true);
       await loadBatchData();
       await loadAccountantLateAlerts();
+    }
+
+    function renderAccountantCompaniesSidebar() {
+      const listEl = document.getElementById('acc-companies-sidebar-list');
+      const countEl = document.getElementById('acc-sidebar-count');
+      if (!listEl) return;
+
+      const q = (document.getElementById('acc-sidebar-search')?.value || '').trim().toLowerCase();
+      const all = accountantCompanies || [];
+      if (countEl) countEl.innerText = all.length;
+
+      const filtered = q
+        ? all.filter(c => (c.name || '').toLowerCase().includes(q) || (c.uic || '').includes(q))
+        : all;
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">${all.length === 0 ? 'Няма добавени фирми.' : 'Няма съвпадения.'}</p>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(c => {
+        const isActive = Number(c.id) === Number(STATE.companyId);
+        const pendingCnt = Number(c.pending_exports_count || 0);
+        const greenDot = pendingCnt > 0
+          ? `<span class="flex items-center gap-1 shrink-0" title="${pendingCnt} нови файла за сваляне"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse inline-block"></span></span>`
+          : '';
+        const btnCls = isActive
+          ? 'w-full text-left px-3 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs shadow-md flex items-center justify-between gap-2 transition-all'
+          : 'w-full text-left px-3 py-2.5 rounded-xl bg-slate-950/70 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-800/90 font-semibold text-xs flex items-center justify-between gap-2 transition-all';
+        return `
+          <button type="button" onclick="selectCompany(${c.id})" class="${btnCls}" title="${escapeHtml(c.name)} (ЕИК ${escapeHtml(c.uic || '')})">
+            <span class="truncate">${escapeHtml(c.name)}</span>
+            ${greenDot}
+          </button>
+        `;
+      }).join('');
     }
 
     async function loadAccountantLateAlerts() {
@@ -2697,6 +2765,9 @@
 
     async function selectCompany(compId) {
       STATE.companyId = parseInt(compId, 10);
+      const sel = document.getElementById('acc-company-select');
+      if (sel) sel.value = String(STATE.companyId);
+      renderAccountantCompaniesSidebar();
       await loadCompanyDetails(true);
       await loadBatchData();
       await loadAccountantLateAlerts();
@@ -2777,6 +2848,8 @@
           currentCompany = compData.company;
           const sel = document.getElementById('acc-company-select');
           if (sel) sel.value = String(currentCompany.id);
+          const nameEl = document.getElementById('acc-portal-comp-name');
+          if (nameEl) nameEl.innerText = currentCompany.name || '';
           document.getElementById('acc-portal-comp-uic').innerText = 'ЕИК ' + currentCompany.uic;
           document.getElementById('acc-portal-comp-mol').innerText = currentCompany.mol || 'Не е въведен';
           document.getElementById('acc-portal-comp-iban').innerText = currentCompany.iban ? currentCompany.iban.substring(0, 12) + '...' : 'Няма IBAN';

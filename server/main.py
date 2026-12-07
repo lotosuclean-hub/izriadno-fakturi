@@ -604,6 +604,16 @@ def admin_get_billing_report(
 def get_companies(accountant_id: Optional[int] = None, user: dict = Depends(require_user)):
     conn = get_connection()
     c = conn.cursor()
+    # Count undownloaded ready exports per company (for green dot indicator in sidebar)
+    c.execute("""
+        SELECT b.company_id, COUNT(*) as cnt
+        FROM export_files e
+        JOIN batches b ON e.batch_id = b.id
+        WHERE e.downloaded_at IS NULL
+        GROUP BY b.company_id
+    """)
+    pending_map = {int(r["company_id"]): int(r["cnt"]) for r in c.fetchall()}
+
     if user.get("role") == "accountant":
         c.execute("SELECT * FROM companies WHERE accountant_user_id = ? ORDER BY name", (user["id"],))
     elif user.get("role") == "employee":
@@ -616,6 +626,7 @@ def get_companies(accountant_id: Optional[int] = None, user: dict = Depends(requ
     for row in c.fetchall():
         d = dict(row)
         d.pop("chart_of_accounts_json", None)
+        d["pending_exports_count"] = pending_map.get(int(d["id"]), 0)
         companies.append(d)
     conn.close()
     return {"companies": companies}
