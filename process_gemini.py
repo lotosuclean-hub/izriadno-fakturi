@@ -39,7 +39,7 @@ def load_dotenv(env_path: str = None):
             k, v = line.split("=", 1)
             k = k.strip()
             v = v.strip().strip('"').strip("'")
-            if k and k not in os.environ:
+            if k and v and "SLOZHI_TVOYA" not in v:
                 os.environ[k] = v
 
 
@@ -336,6 +336,7 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
             "date": parsed.get("date") or "",
             "total": total_amt,
             "doc_category": doc_category,
+            "accounting_period": target_period,
         })
         print(f"     OK: {partner} | №{inv_rows[0]['Документ']} | {parsed.get('date')} | {total_amt:.2f} € ({parsed.get('payment_method')}) -> {target_period}")
 
@@ -395,7 +396,8 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
         try:
             resp = sync.archive_document(
                 server, item["doc_id"], item["partner"], item["doc_num"],
-                item["date"], item["total"], doc_category=item["doc_category"]
+                item["date"], item["total"], doc_category=item["doc_category"],
+                accounting_period=item.get("accounting_period")
             )
             print(f"  [АРХИВИРАН] {resp.get('archived_name')}")
         except Exception as e:

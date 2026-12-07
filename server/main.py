@@ -1779,9 +1779,11 @@ class ArchiveDocumentRequest(BaseModel):
     detected_amount: Optional[float] = None
     page_num: Optional[int] = None
     doc_category: Optional[str] = None  # 'purchase' | 'sale' | 'credit_note'
+    accounting_period: Optional[str] = None  # 'YYYY-MM' (отчетен ДДС месец за Сверка на фактури)
 
 class UpdateDocumentCategoryRequest(BaseModel):
-    doc_category: str  # 'purchase' | 'sale' | 'credit_note'
+    doc_category: Optional[str] = None  # 'purchase' | 'sale' | 'credit_note'
+    accounting_period: Optional[str] = None  # 'YYYY-MM'
 
 @app.post("/api/admin/documents/{doc_id}/archive")
 def admin_archive_document(doc_id: int, req: ArchiveDocumentRequest, user: dict = Depends(require_admin)):
@@ -1810,6 +1812,10 @@ def admin_archive_document(doc_id: int, req: ArchiveDocumentRequest, user: dict 
     if cat not in ("purchase", "sale", "credit_note"):
         cat = "credit_note" if (req.detected_amount is not None and req.detected_amount < 0) else "purchase"
 
+    acc_per = (req.accounting_period or "").strip()
+    if not re.match(r"^20\d{2}-\d{2}$", acc_per):
+        acc_per = iso_date[:7] if re.match(r"^20\d{2}-\d{2}", iso_date) else None
+
     now_str = now_bg_str()
     c.execute("""
         UPDATE documents
@@ -1820,25 +1826,42 @@ def admin_archive_document(doc_id: int, req: ArchiveDocumentRequest, user: dict 
             detected_date = ?,
             detected_amount = ?,
             archived_at = ?,
-            doc_category = ?
+            doc_category = ?,
+            accounting_period = ?
         WHERE id = ?
-    """, (archived_name, req.detected_partner.strip(), req.detected_invoice_num.strip(), d_str, req.detected_amount, now_str, cat, doc_id))
+    """, (archived_name, req.detected_partner.strip(), req.detected_invoice_num.strip(), d_str, req.detected_amount, now_str, cat, acc_per, doc_id))
     conn.commit()
     conn.close()
-    return {"success": True, "doc_id": doc_id, "archived_name": archived_name, "doc_category": cat}
+    return {"success": True, "doc_id": doc_id, "archived_name": archived_name, "doc_category": cat, "accounting_period": acc_per}
 
 @app.patch("/api/admin/documents/{doc_id}/category")
 def admin_update_document_category(doc_id: int, req: UpdateDocumentCategoryRequest, user: dict = Depends(require_admin)):
-    """Обновява категорията на архивиран документ (purchase / sale / credit_note)."""
-    cat = (req.doc_category or "").strip().lower()
-    if cat not in ("purchase", "sale", "credit_note"):
-        raise HTTPException(status_code=400, detail="Невалидна категория (purchase, sale, credit_note)")
+    """Обновява категорията и/или отчетния ДДС период на архивиран документ."""
+    import re
     conn = get_connection()
     c = conn.cursor()
-    c.execute("UPDATE documents SET doc_category = ? WHERE id = ?", (cat, doc_id))
-    conn.commit()
+    updates = []
+    params = []
+    if req.doc_category is not None:
+        cat = req.doc_category.strip().lower()
+        if cat not in ("purchase", "sale", "credit_note"):
+            conn.close()
+            raise HTTPException(status_code=400, detail="Невалидна категория (purchase, sale, credit_note)")
+        updates.append("doc_category = ?")
+        params.append(cat)
+    if req.accounting_period is not None:
+        ap = req.accounting_period.strip()
+        if ap and not re.match(r"^20\d{2}-\d{2}$", ap):
+            conn.close()
+            raise HTTPException(status_code=400, detail="Невалиден период (очаква се YYYY-MM)")
+        updates.append("accounting_period = ?")
+        params.append(ap or None)
+    if updates:
+        params.append(doc_id)
+        c.execute(f"UPDATE documents SET {', '.join(updates)} WHERE id = ?", params)
+        conn.commit()
     conn.close()
-    return {"success": True, "doc_id": doc_id, "doc_category": cat}
+    return {"success": True, "doc_id": doc_id, "doc_category": req.doc_category, "accounting_period": req.accounting_period}
 
 @app.get("/api/companies/{company_id}/counter")
 def get_company_invoice_counter(
@@ -1857,11 +1880,13 @@ def get_company_invoice_counter(
     verify_company_access(user, company_id, conn)
     c = conn.cursor()
 
-    # Fetch archived documents and group/filter strictly by real invoice date (fallback: batch period)
+    # Fetch archived documents and group/filter by accounting_period (отчетен ДДС месец, съобразен с ДДС срока!),
+    # falling back to real invoice date / batch period when accounting_period is not explicitly set.
     query = """
         SELECT d.id, d.location_id, d.original_name, d.archived_name, d.file_size, d.mime_type,
                d.detected_partner, d.detected_invoice_num, d.detected_date, d.detected_amount,
                d.archived_at, COALESCE(d.doc_category, 'purchase') as doc_category,
+               d.accounting_period,
                b.year, b.month,
                loc.name as location_name, loc.code as location_code
         FROM documents d
@@ -1885,11 +1910,16 @@ def get_company_invoice_counter(
 
     query += " ORDER BY COALESCE(d.detected_date, '') ASC, d.id ASC"
     c.execute(query, params)
+    import re as _re
     all_rows = []
     period_set = set()
     for raw in c.fetchall():
         r = dict(raw)
-        eff_y, eff_m = _resolve_doc_year_month(r.get("detected_date"), r["year"], r["month"])
+        ap = (r.get("accounting_period") or "").strip()
+        if _re.match(r"^20\d{2}-\d{2}$", ap):
+            eff_y, eff_m = int(ap[:4]), int(ap[5:7])
+        else:
+            eff_y, eff_m = _resolve_doc_year_month(r.get("detected_date"), r["year"], r["month"])
         r["year"] = eff_y
         r["month"] = eff_m
         period_set.add(f"{eff_y}-{eff_m:02d}")
