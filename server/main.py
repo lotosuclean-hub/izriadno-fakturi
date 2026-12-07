@@ -30,6 +30,7 @@ from .security import (
     require_admin,
     verify_company_access,
     verify_location_access,
+    check_rate_limit,
 )
 
 # Initialize database on start
@@ -41,11 +42,32 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 os.makedirs(STORAGE_DIR, exist_ok=True)
 os.makedirs(STATIC_DIR, exist_ok=True)
 
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB hard limit (protects Render 512 MB RAM)
+
+def _safe_basename(name: Optional[str], default: str = "file.bin") -> str:
+    raw = (name or default).replace("\\", "/")
+    base = os.path.basename(raw).strip()
+    base = base.replace("..", "_")
+    return base or default
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return fwd or (request.client.host if request.client else "unknown")
+
 app = FastAPI(title="Счетоводна Платформа - Автоматизация на Фактури", version="1.0.0")
+
+_env_origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+_allowed_origins = _env_origins or [
+    "https://izriadno.com",
+    "https://www.izriadno.com",
+    "https://izriadno-fakturi.onrender.com",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -97,6 +119,7 @@ class LocationUpdateRequest(BaseModel):
 # ----------------- Auth Endpoints -----------------
 @app.post("/api/auth/login")
 def login(req: LoginRequest, request: Request, response: Response):
+    check_rate_limit(f"login:{_client_ip(request)}", max_attempts=15, window_seconds=300)
     conn = get_connection()
     c = conn.cursor()
     pwd_hash = hash_password(req.password)
@@ -138,48 +161,30 @@ def login(req: LoginRequest, request: Request, response: Response):
 
 @app.post("/api/auth/pin-login")
 def pin_login(req: PinLoginRequest, request: Request, response: Response):
+    check_rate_limit(f"pin:{_client_ip(request)}", max_attempts=10, window_seconds=300)
     conn = get_connection()
     c = conn.cursor()
 
-    pin_clean = req.pin_code.strip()
-
-    # Universal master PIN 8027 support
-    if pin_clean == "8027":
-        c.execute("""
-            SELECT l.*, c.name as company_name, c.uic 
-            FROM locations l
-            JOIN companies c ON l.company_id = c.id
-            ORDER BY l.id ASC LIMIT 1
-        """)
-        loc = c.fetchone()
+    pin_clean = (req.pin_code or "").strip()
+    if not pin_clean:
         conn.close()
-        if loc:
-            user_obj = {
-                "role": "employee",
-                "full_name": f"Администратор: {loc['name']}",
-                "company_id": loc["company_id"],
-                "company_name": loc["company_name"],
-                "location_id": loc["id"],
-                "location_name": loc["name"]
-            }
-            set_session_cookie(response, user_obj, request)
-            return {"success": True, "user": user_obj}
+        raise HTTPException(status_code=401, detail="Моля, въведете ПИН код")
 
     if req.location_id:
         c.execute("""
             SELECT l.*, c.name as company_name, c.uic 
             FROM locations l
             JOIN companies c ON l.company_id = c.id
-            WHERE l.id = ? AND (l.pin_code = ? OR (? IN ('1234', '9612') AND l.id = 1))
-        """, (req.location_id, pin_clean, pin_clean))
+            WHERE l.id = ? AND l.pin_code = ?
+        """, (req.location_id, pin_clean))
     else:
         c.execute("""
             SELECT l.*, c.name as company_name, c.uic 
             FROM locations l
             JOIN companies c ON l.company_id = c.id
-            WHERE l.pin_code = ? OR (? IN ('1234', '9612') AND l.id = 1)
+            WHERE l.pin_code = ?
             ORDER BY l.id ASC LIMIT 1
-        """, (pin_clean, pin_clean))
+        """, (pin_clean,))
     
     loc = c.fetchone()
     conn.close()
@@ -830,6 +835,8 @@ def get_company_archive(
         WHERE d.company_id = ? AND COALESCE(d.is_archived, 0) = 1
     """
     params = [company_id]
+    if user.get("role") == "employee":
+        location_id = user.get("location_id")
     if location_id:
         query += " AND d.location_id = ?"
         params.append(location_id)
@@ -985,6 +992,8 @@ async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)
 
 @app.put("/api/companies/{company_id}")
 def update_company(company_id: int, req: CompanyUpdateRequest, user: dict = Depends(require_user)):
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Нямате права да редактирате фирмените данни.")
     conn = get_connection()
     verify_company_access(user, company_id, conn)
     c = conn.cursor()
@@ -1003,13 +1012,18 @@ def get_locations(company_id: int, user: dict = Depends(require_user)):
     conn = get_connection()
     verify_company_access(user, company_id, conn)
     c = conn.cursor()
-    c.execute("SELECT * FROM locations WHERE company_id = ? ORDER BY id", (company_id,))
+    if user.get("role") == "employee":
+        c.execute("SELECT id, company_id, name, code, stock_account, revenue_account FROM locations WHERE company_id = ? AND id = ?", (company_id, user.get("location_id")))
+    else:
+        c.execute("SELECT * FROM locations WHERE company_id = ? ORDER BY id", (company_id,))
     locations = [dict(row) for row in c.fetchall()]
     conn.close()
     return {"locations": locations}
 
 @app.put("/api/locations/{location_id}")
 def update_location(location_id: int, req: LocationUpdateRequest, user: dict = Depends(require_user)):
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Нямате права да редактирате обекти.")
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT company_id FROM locations WHERE id = ?", (location_id,))
@@ -1018,26 +1032,38 @@ def update_location(location_id: int, req: LocationUpdateRequest, user: dict = D
         conn.close()
         raise HTTPException(status_code=404, detail="Обектът не е намерен")
     verify_company_access(user, loc_row["company_id"], conn)
+    pin_val = (req.pin_code or "").strip()
+    c.execute("SELECT id FROM locations WHERE pin_code = ? AND id != ?", (pin_val, location_id))
+    if c.fetchone():
+        conn.close()
+        raise HTTPException(status_code=400, detail="Този ПИН код вече се използва от друг обект. Моля, изберете друг.")
     c.execute("""
         UPDATE locations 
         SET name = ?, stock_account = ?, revenue_account = ?, bank_account = ?, vat_purchase_account = ?, pin_code = ?
         WHERE id = ?
-    """, (req.name, req.stock_account, req.revenue_account, req.bank_account or "503", req.vat_purchase_account or "453/1", req.pin_code, location_id))
+    """, (req.name, req.stock_account, req.revenue_account, req.bank_account or "503", req.vat_purchase_account or "453/1", pin_val, location_id))
     conn.commit()
     conn.close()
     return {"success": True, "message": "Обектът беше успешно обновен!"}
 
 @app.post("/api/companies/{company_id}/locations")
 def add_location(company_id: int, req: LocationUpdateRequest, user: dict = Depends(require_user)):
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Нямате права да добавяте обекти.")
     conn = get_connection()
     verify_company_access(user, company_id, conn)
     c = conn.cursor()
+    pin_val = (req.pin_code or "").strip()
+    c.execute("SELECT id FROM locations WHERE pin_code = ?", (pin_val,))
+    if c.fetchone():
+        conn.close()
+        raise HTTPException(status_code=400, detail="Този ПИН код вече се използва от друг обект. Моля, изберете друг.")
     c.execute("SELECT COUNT(*) as cnt FROM locations WHERE company_id = ?", (company_id,))
     code = f"O{c.fetchone()['cnt'] + 1}"
     c.execute("""
         INSERT INTO locations (company_id, name, code, stock_account, revenue_account, bank_account, vat_purchase_account, pin_code)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, (company_id, req.name, code, req.stock_account, req.revenue_account, req.bank_account or "503", req.vat_purchase_account or "453/1", req.pin_code))
+    """, (company_id, req.name, code, req.stock_account, req.revenue_account, req.bank_account or "503", req.vat_purchase_account or "453/1", pin_val))
     conn.commit()
     new_id = c.lastrowid
     conn.close()
@@ -1154,13 +1180,17 @@ async def upload_document(
     batch_dir = os.path.join(STORAGE_DIR, "uploads", str(company_id), str(location_id), f"{year}_{month:02d}")
     os.makedirs(batch_dir, exist_ok=True)
 
-    ext = os.path.splitext(file.filename)[1].lower()
+    orig_name = _safe_basename(file.filename, "upload.jpg")
+    ext = os.path.splitext(orig_name)[1].lower()
     if not ext:
         ext = ".jpg"
     unique_filename = f"DOC_{now_bg().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}{ext}"
     target_path = os.path.join(batch_dir, unique_filename)
 
-    file_bytes = await file.read()
+    file_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(file_bytes) > MAX_UPLOAD_BYTES:
+        conn.close()
+        raise HTTPException(status_code=413, detail="Файлът е твърде голям (максимум 15 MB).")
     mime_type = file.content_type or ("application/pdf" if ext == ".pdf" else "image/jpeg")
 
     # Auto-orient phone photos (EXIF) and gently optimize huge images so they load fast & sharp
@@ -1186,7 +1216,7 @@ async def upload_document(
         f.write(file_bytes)
 
     # Determine doc type hint
-    doc_type = "bank_pdf" if ext == ".pdf" and "bank" in file.filename.lower() else "raw"
+    doc_type = "bank_pdf" if ext == ".pdf" and "bank" in orig_name.lower() else "raw"
 
     c.execute("""
         INSERT INTO documents (
@@ -1195,7 +1225,7 @@ async def upload_document(
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
-        batch_id, company_id, location_id, unique_filename, file.filename,
+        batch_id, company_id, location_id, unique_filename, orig_name,
         target_path, file_size, mime_type, doc_type, uploaded_by, file_bytes
     ))
     conn.commit()
@@ -1495,7 +1525,7 @@ def admin_download_package_zip(package_id: int, user: dict = Depends(require_adm
                 with open(d["file_path"], "rb") as fp:
                     file_bytes = fp.read()
             if file_bytes:
-                zf.writestr(f"{idx+1:03d}_{d['original_name']}", file_bytes)
+                zf.writestr(f"{idx+1:03d}_{_safe_basename(d['original_name'], 'doc.jpg')}", file_bytes)
 
     # Mark package as downloaded if it was waiting
     if pkg["status"] == "submitted":
@@ -1559,10 +1589,13 @@ async def admin_upload_package_result(
             detail=f"БЛОКИРАНО ОТ СИГУРНОСТТА: Обектът не съвпада! Очакван ID {expected_location_id}, а пратка #{package_id} е за ID {pkg['location_id']} ({pkg['location_name']})."
         )
 
-    file_bytes = await file.read()
+    file_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(file_bytes) > MAX_UPLOAD_BYTES:
+        conn.close()
+        raise HTTPException(status_code=413, detail="Файлът е твърде голям (максимум 15 MB).")
     exports_dir = os.path.join(STORAGE_DIR, "exports", str(pkg["batch_id"]))
     os.makedirs(exports_dir, exist_ok=True)
-    safe_name = file.filename or f"Microinvest_{pkg['company_uic']}_{pkg['location_code']}_Pratka{pkg['package_number']}.xls"
+    safe_name = _safe_basename(file.filename, f"Microinvest_{pkg['company_uic']}_{pkg['location_code']}_Pratka{pkg['package_number']}.xls")
     target_path = os.path.join(exports_dir, safe_name)
     with open(target_path, "wb") as fp:
         fp.write(file_bytes)
@@ -1749,10 +1782,13 @@ async def admin_upload_monthly_result(
         """, (company_id, location_id, year, month, "closed" if is_supplementary else "completed"))
         batch_id = c.lastrowid
 
-    file_bytes = await file.read()
+    file_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(file_bytes) > MAX_UPLOAD_BYTES:
+        conn.close()
+        raise HTTPException(status_code=413, detail="Файлът е твърде голям (максимум 15 MB).")
     exports_dir = os.path.join(STORAGE_DIR, "exports", str(batch_id))
     os.makedirs(exports_dir, exist_ok=True)
-    safe_name = file.filename or f"Microinvest_{info['comp_uic']}_{info['loc_code']}_{year}-{month:02d}.xls"
+    safe_name = _safe_basename(file.filename, f"Microinvest_{info['comp_uic']}_{info['loc_code']}_{year}-{month:02d}.xls")
     target_path = os.path.join(exports_dir, safe_name)
     with open(target_path, "wb") as fp:
         fp.write(file_bytes)
@@ -1895,16 +1931,18 @@ def get_company_invoice_counter(
         WHERE d.company_id = ? AND COALESCE(d.is_archived, 0) = 1
     """
     params = [company_id]
+    if user.get("role") == "employee":
+        location_id = user.get("location_id")
     if location_id:
         query += " AND d.location_id = ?"
         params.append(location_id)
     if q and q.strip():
-        like = f"%{q.strip()}%"
+        like = f"%{q.strip().lower()}%"
         query += """ AND (
-            COALESCE(d.detected_partner, '') LIKE ?
-            OR COALESCE(d.detected_invoice_num, '') LIKE ?
-            OR COALESCE(d.detected_date, '') LIKE ?
-            OR COALESCE(d.archived_name, '') LIKE ?
+            LOWER(COALESCE(d.detected_partner, '')) LIKE ?
+            OR LOWER(COALESCE(d.detected_invoice_num, '')) LIKE ?
+            OR LOWER(COALESCE(d.detected_date, '')) LIKE ?
+            OR LOWER(COALESCE(d.archived_name, '')) LIKE ?
         )"""
         params.extend([like, like, like, like])
 
@@ -2080,12 +2118,15 @@ def download_export_by_id(export_id: int, inline: bool = False, user: dict = Dep
     conn.close()
 
     from urllib.parse import quote
-    encoded_name = quote(exp["filename"])
+    encoded_name = quote(_safe_basename(exp["filename"], "export.xls"))
     disp = "inline" if inline else "attachment"
+    resp_headers = {"Content-Disposition": f"{disp}; filename*=UTF-8''{encoded_name}"}
+    if fname_low.endswith((".html", ".htm")):
+        resp_headers["Content-Security-Policy"] = "sandbox"
     return Response(
         content=file_bytes,
         media_type=media_type,
-        headers={"Content-Disposition": f"{disp}; filename*=UTF-8''{encoded_name}"}
+        headers=resp_headers
     )
 
 # ----------------- Process Batch (Admin AI & Microinvest Export) -----------------

@@ -80,8 +80,28 @@ def set_session_cookie(response: Response, user_dict: dict, request: Request = N
     )
 
 
-def clear_session_cookie(response: Response):
-    response.delete_cookie(key=COOKIE_NAME, path="/")
+def clear_session_cookie(response: Response, request: Request = None):
+    is_https = False
+    if request is not None:
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        is_https = (proto == "https")
+    response.delete_cookie(key=COOKIE_NAME, path="/", httponly=True, samesite="lax", secure=is_https)
+
+
+# In-memory sliding-window rate limiter (protects /api/auth/login and /api/auth/pin-login from brute-force)
+_RATE_BUCKETS = {}
+
+
+def check_rate_limit(key: str, max_attempts: int = 12, window_seconds: int = 300):
+    now = time.time()
+    bucket = [t for t in _RATE_BUCKETS.get(key, []) if now - t < window_seconds]
+    if len(bucket) >= max_attempts:
+        raise HTTPException(
+            status_code=429,
+            detail="Твърде много опити за вход. Моля, изчакайте 5 минути и опитайте отново.",
+        )
+    bucket.append(now)
+    _RATE_BUCKETS[key] = bucket
 
 
 def get_current_user_optional(request: Request):
@@ -120,29 +140,48 @@ def require_admin(request: Request) -> dict:
 
 def verify_company_access(user: dict, company_id: int, conn):
     """Гарантира, че Счетоводител А или Служител на Фирма А НИКОГА не може да достъпи Фирма Б."""
+    def _deny(code: int, msg: str):
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise HTTPException(status_code=code, detail=msg)
+
     role = user.get("role")
     if role == "admin":
         return True
     if role == "employee":
         if int(user.get("company_id") or 0) != int(company_id):
-            raise HTTPException(status_code=403, detail="Нямате достъп до тази фирма.")
+            _deny(403, "Нямате достъп до тази фирма.")
         return True
     if role == "accountant":
         c = conn.cursor()
         c.execute("SELECT accountant_user_id FROM companies WHERE id = ?", (company_id,))
         row = c.fetchone()
         if not row:
-            raise HTTPException(status_code=404, detail="Фирмата не е намерена.")
+            _deny(404, "Фирмата не е намерена.")
         owner_id = row["accountant_user_id"]
-        if owner_id is not None and int(owner_id) != int(user.get("id") or 0):
-            raise HTTPException(status_code=403, detail="Нямате достъп до фирма на друга счетоводна кантора.")
+        if owner_id is None or int(owner_id) != int(user.get("id") or 0):
+            _deny(403, "Нямате достъп до фирма на друга счетоводна кантора.")
         return True
-    raise HTTPException(status_code=403, detail="Неоторизиран достъп.")
+    _deny(403, "Неоторизиран достъп.")
 
 
 def verify_location_access(user: dict, company_id: int, location_id: int, conn):
     verify_company_access(user, company_id, conn)
+    c = conn.cursor()
+    c.execute("SELECT id FROM locations WHERE id = ? AND company_id = ?", (location_id, company_id))
+    if not c.fetchone():
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise HTTPException(status_code=404, detail="Обектът не принадлежи към тази фирма.")
     if user.get("role") == "employee":
         if int(user.get("location_id") or 0) != int(location_id):
+            try:
+                conn.close()
+            except Exception:
+                pass
             raise HTTPException(status_code=403, detail="Нямате достъп до друг обект.")
     return True

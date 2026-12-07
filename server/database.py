@@ -322,6 +322,11 @@ def init_db():
         if "accounting_period" not in doc_cols:
             c.execute("ALTER TABLE documents ADD COLUMN accounting_period TEXT")
 
+    try:
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_locations_pin_unique ON locations(pin_code)")
+    except Exception:
+        pass
+
         c.execute("PRAGMA table_info(export_files)")
         exp_cols = [row["name"] for row in c.fetchall()]
         if "package_id" not in exp_cols:
