@@ -39,6 +39,7 @@ def create_session_token(user_dict: dict) -> str:
         "company_name": user_dict.get("company_name"),
         "location_id": user_dict.get("location_id"),
         "location_name": user_dict.get("location_name"),
+        "pin_sig": user_dict.get("pin_sig"),
         "exp": int(time.time()) + SESSION_TTL_SECONDS,
     }
     raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

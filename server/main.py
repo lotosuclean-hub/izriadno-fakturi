@@ -198,7 +198,8 @@ def pin_login(req: PinLoginRequest, request: Request, response: Response):
         "company_id": loc["company_id"],
         "company_name": loc["company_name"],
         "location_id": loc["id"],
-        "location_name": loc["name"]
+        "location_name": loc["name"],
+        "pin_sig": hash_password(pin_clean)[:12],
     }
     set_session_cookie(response, user_obj, request)
     return {"success": True, "user": user_obj}
@@ -244,10 +245,28 @@ def register(req: RegisterRequest):
     }
 
 @app.get("/api/auth/me")
-def auth_me(request: Request):
+def auth_me(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
     user = get_current_user_optional(request)
     if not user:
         return {"authenticated": False, "user": None}
+    # Instant revocation for employee PIN sessions whenever the location PIN changes!
+    if user.get("role") == "employee":
+        pin_sig = user.get("pin_sig")
+        loc_id = user.get("location_id")
+        if not pin_sig or not loc_id:
+            clear_session_cookie(response, request)
+            return {"authenticated": False, "user": None}
+        conn = get_connection()
+        try:
+            c = conn.cursor()
+            c.execute("SELECT pin_code FROM locations WHERE id = ?", (loc_id,))
+            row = c.fetchone()
+        finally:
+            conn.close()
+        if not row or hash_password(str(row["pin_code"] or "").strip())[:12] != pin_sig:
+            clear_session_cookie(response, request)
+            return {"authenticated": False, "user": None}
     return {"authenticated": True, "user": user}
 
 @app.post("/api/auth/logout")
@@ -2275,7 +2294,7 @@ def download_export_file(batch_id: int, file_type: str, user: dict = Depends(req
 def serve_index():
     index_path = os.path.join(STATIC_DIR, "index.html")
     if os.path.exists(index_path):
-        return FileResponse(index_path)
+        return FileResponse(index_path, headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
     return {"message": "Счетоводна Платформа API работи."}
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

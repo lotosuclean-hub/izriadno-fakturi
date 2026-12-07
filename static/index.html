@@ -4749,8 +4749,13 @@
       syncThemeToggleUI();
     }
 
-    function lockMasterGatekeeper() {
+    async function lockMasterGatekeeper() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      } catch (e) {}
       localStorage.removeItem('izriadno_master_access');
+      localStorage.removeItem('izriadno_user_session');
+      currentUser = null;
       document.getElementById('master-gatekeeper').classList.remove('hidden');
       const pinInput = document.getElementById('master-pin-input');
       if (pinInput) {
