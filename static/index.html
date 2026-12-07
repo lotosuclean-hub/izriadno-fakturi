@@ -98,22 +98,35 @@
     html.light-theme .text-white {
       color: #0f172a !important;
     }
-    /* Keep white text on solid dark/colored buttons & gradients */
-    html.light-theme [class*="bg-indigo-600"],
-    html.light-theme [class*="bg-emerald-600"],
-    html.light-theme [class*="bg-cyan-600"],
-    html.light-theme [class*="bg-purple-600"],
-    html.light-theme [class*="bg-rose-600"],
-    html.light-theme [class*="bg-blue-600"],
+    html.light-theme .hover\:bg-indigo-600:hover,
+    html.light-theme .hover\:bg-indigo-600\/90:hover {
+      background-color: #4f46e5 !important;
+      color: #ffffff !important;
+    }
+    html.light-theme .hover\:bg-emerald-600:hover {
+      background-color: #059669 !important;
+      color: #ffffff !important;
+    }
+    /* Keep white text ONLY on actual solid dark/colored buttons & gradients (never on hover:* or /20 translucent classes!) */
+    html.light-theme .bg-indigo-600,
+    html.light-theme .bg-emerald-600,
+    html.light-theme .bg-cyan-600,
+    html.light-theme .bg-purple-600,
+    html.light-theme .bg-rose-600,
+    html.light-theme .bg-blue-600,
     html.light-theme [class*="bg-gradient-to-"] {
       color: #ffffff !important;
     }
-    html.light-theme [class*="bg-indigo-600"] *,
-    html.light-theme [class*="bg-emerald-600"] *,
-    html.light-theme [class*="bg-cyan-600"] *,
-    html.light-theme [class*="bg-purple-600"] *,
-    html.light-theme [class*="bg-rose-600"] *,
-    html.light-theme [class*="bg-gradient-to-"] * {
+    html.light-theme .bg-indigo-600 *,
+    html.light-theme .bg-emerald-600 *,
+    html.light-theme .bg-cyan-600 *,
+    html.light-theme .bg-purple-600 *,
+    html.light-theme .bg-rose-600 *,
+    html.light-theme .bg-blue-600 *,
+    html.light-theme [class*="bg-gradient-to-"] *,
+    html.light-theme .hover\:bg-indigo-600:hover *,
+    html.light-theme .hover\:bg-indigo-600\/90:hover *,
+    html.light-theme .hover\:bg-emerald-600:hover * {
       color: #ffffff !important;
     }
     html.light-theme .text-slate-100,
