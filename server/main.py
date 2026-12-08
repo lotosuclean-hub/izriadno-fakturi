@@ -14,6 +14,40 @@ def now_bg() -> datetime:
 
 def now_bg_str() -> str:
     return now_bg().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def notify_admin_telegram(message: str, sync_call: bool = False) -> bool:
+    """
+    Изпраща мигновено Telegram известие до администратора, ако в Render/средата са зададени
+    TELEGRAM_BOT_TOKEN и TELEGRAM_ADMIN_CHAT_ID. Никога не блокира или чупи заявката.
+    """
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or "").strip()
+    if not token or not chat_id:
+        return False
+
+    def _send():
+        import json as _json
+        import urllib.request as _ur
+        url = f"https://api.telegram.org/bot{token}/sendMessage"
+        payload = _json.dumps({
+            "chat_id": chat_id,
+            "text": message,
+            "disable_web_page_preview": True,
+        }).encode("utf-8")
+        req = _ur.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with _ur.urlopen(req, timeout=8) as r:
+                return r.status == 200
+        except Exception as e:
+            print(f"[Telegram notify warning] {e}")
+            return False
+
+    if sync_call:
+        return _send()
+    import threading
+    threading.Thread(target=_send, daemon=True).start()
+    return True
 from typing import Optional, List
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Request, status
 from fastapi.responses import FileResponse, Response, JSONResponse
@@ -244,6 +278,16 @@ def register(req: RegisterRequest):
     """, (uname, pwd_hash, full_name, firm_name, uic, phone, email))
     conn.commit()
     conn.close()
+
+    notify_admin_telegram(
+        "🔔 Нова заявка за регистрация в Изрядно!\n"
+        f"🏢 Кантора: {firm_name or '—'}" + (f" (ЕИК {uic})" if uic else "") + "\n"
+        f"👤 Лице: {full_name}\n"
+        f"📞 Тел: {phone or '—'}\n"
+        f"✉️ Имейл: {email or '—'}\n"
+        f"🔑 Потребител: {uname}\n"
+        "👉 Влез в https://izriadno.com (Админ панел) за одобрение."
+    )
 
     return {
         "success": True,
