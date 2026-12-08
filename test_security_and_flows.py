@@ -619,6 +619,22 @@ def run_all_tests():
     check("GET /api/companies/{compA} връща броя обучени контрагенти (3/1)",
           comp_a_after.get("partner_rules_suppliers_count") == 3 and comp_a_after.get("partner_rules_clients_count") == 1)
 
+    # ------------------------------------------------------------------
+    # 11. LOCAL ARCHIVE FOLDER SYNC MANIFEST + MULTI-TENANT RBAC
+    # ------------------------------------------------------------------
+    print("\n[11] Локална папка „Изрядно“ (local-sync-manifest) + Multi-Tenant изолация")
+    _chk403("Служител -> /api/accountant/local-sync-manifest -> 403", c_emp_a.get("/api/accountant/local-sync-manifest"))
+    r_sync_a = c_a.get("/api/accountant/local-sync-manifest")
+    r_sync_b = c_b.get("/api/accountant/local-sync-manifest")
+    check("Счетоводител А получава манифест за локалната си папка -> 200", r_sync_a.status_code == 200)
+    sync_a_comps = r_sync_a.json().get("companies", [])
+    sync_b_comps = r_sync_b.json().get("companies", [])
+    check("Манифестът на Б НЕ съдържа Фирма А (0 изтичане)", all(c["id"] != comp_a_id for c in sync_b_comps), f"b={sync_b_comps}")
+    comp_a_sync = next((c for c in sync_a_comps if c["id"] == comp_a_id), None)
+    check("Манифестът на А съдържа Фирма А и готовия ѝ Microinvest .xls",
+          comp_a_sync is not None and any(f["subfolder"] == "Microinvest" and "inline=true" in f["url"] for f in comp_a_sync.get("files", [])),
+          f"comp_a_sync={comp_a_sync}")
+
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")
     print("=" * 72)

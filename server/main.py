@@ -2421,6 +2421,92 @@ def get_accountant_late_alerts(accountant_id: Optional[int] = None, user: dict =
     conn.close()
     return {"late_exports": late_exports, "count": len(late_exports)}
 
+@app.get("/api/accountant/local-sync-manifest")
+def accountant_local_sync_manifest(user: dict = Depends(require_user)):
+    """
+    Връща списък с всички архивирани фактури и готови Microinvest .xls файлове
+    за фирмите на влезлия счетоводител, за автоматична локална синхронизация в
+    папка `Изрядно\\Фирма\\(Обект)\\YYYY-MM\\(Фактури|Microinvest)` на компютъра му.
+    """
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Само счетоводител или администратор има достъп до локалния архив.")
+
+    conn = get_connection()
+    c = conn.cursor()
+    if user.get("role") == "accountant":
+        c.execute("SELECT id, name, uic FROM companies WHERE accountant_user_id = ? ORDER BY name ASC", (user["id"],))
+    else:
+        c.execute("SELECT id, name, uic FROM companies ORDER BY name ASC")
+    comps = [dict(r) for r in c.fetchall()]
+
+    out_companies = []
+    total_files = 0
+    for comp in comps:
+        cid = comp["id"]
+        c.execute("SELECT id, name FROM locations WHERE company_id = ? ORDER BY id ASC", (cid,))
+        locs = [dict(r) for r in c.fetchall()]
+        loc_map = {l["id"]: l["name"] for l in locs}
+        loc_count = len(locs)
+
+        files = []
+        # 1. Archived invoices
+        c.execute("""
+            SELECT d.id, d.location_id, d.original_name, d.archived_name,
+                   d.detected_date, d.accounting_period,
+                   b.year as batch_year, b.month as batch_month
+            FROM documents d
+            JOIN batches b ON d.batch_id = b.id
+            WHERE d.company_id = ? AND COALESCE(d.is_archived, 0) = 1
+            ORDER BY d.id ASC
+        """, (cid,))
+        for d in c.fetchall():
+            acc_p = (d["accounting_period"] or "").strip()
+            if not acc_p:
+                y, m = _resolve_doc_year_month(d["detected_date"], d["batch_year"], d["batch_month"])
+                acc_p = f"{y:04d}-{m:02d}"
+            fname = _safe_basename(d["archived_name"] or d["original_name"], f"doc_{d['id']}.jpg")
+            files.append({
+                "kind": "invoice",
+                "id": d["id"],
+                "location_name": loc_map.get(d["location_id"], "Обект 1"),
+                "period": acc_p,
+                "subfolder": "Фактури",
+                "filename": fname,
+                "url": f"/api/documents/{d['id']}/view",
+            })
+
+        # 2. Ready Microinvest export files
+        c.execute("""
+            SELECT e.id, e.filename, b.location_id, b.year, b.month
+            FROM export_files e
+            JOIN batches b ON e.batch_id = b.id
+            WHERE b.company_id = ?
+            ORDER BY e.id ASC
+        """, (cid,))
+        for e in c.fetchall():
+            fname = _safe_basename(e["filename"], f"export_{e['id']}.xls")
+            files.append({
+                "kind": "export",
+                "id": e["id"],
+                "location_name": loc_map.get(e["location_id"], "Обект 1"),
+                "period": f"{int(e['year']):04d}-{int(e['month']):02d}",
+                "subfolder": "Microinvest",
+                "filename": fname,
+                "url": f"/api/exports/{e['id']}/download?inline=true",
+            })
+
+        total_files += len(files)
+        out_companies.append({
+            "id": cid,
+            "name": comp["name"],
+            "uic": comp["uic"],
+            "locations_count": loc_count,
+            "files": files,
+        })
+
+    conn.close()
+    return {"companies": out_companies, "total_files": total_files}
+
 # ----------------- Individual Export Download / Preview (Marks as Downloaded -> Clears Active List) -----------------
 @app.get("/api/exports/{export_id}/download")
 def download_export_by_id(export_id: int, inline: bool = False, user: dict = Depends(require_user)):

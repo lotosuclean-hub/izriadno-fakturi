@@ -581,6 +581,25 @@
             </button>
           </div>
 
+          <!-- Local Archive Folder Sync Bar (Opt-in per PC via Chrome/Edge File System Access API) -->
+          <div id="local-sync-box" class="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800 space-y-1.5 text-[11px]">
+            <div id="local-sync-disconnected" class="flex items-center justify-between gap-2">
+              <button type="button" onclick="connectLocalArchiveFolder()" class="w-full py-1.5 px-2.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/35 font-bold transition-colors flex items-center justify-center gap-1.5" title="Избери локална папка Изрядно на този компютър за автоматично сваляне на архива">
+                <span>📁</span> Свържи папка „Изрядно“
+              </button>
+            </div>
+            <div id="local-sync-connected" class="hidden space-y-1.5">
+              <div class="flex items-center justify-between gap-1.5">
+                <span class="font-bold text-emerald-400 truncate flex items-center gap-1" id="local-sync-folder-label">📁 Изрядно</span>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="syncLocalArchiveFolder(true)" class="px-2 py-0.5 rounded-md bg-emerald-600/25 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 font-bold text-[10px] transition-colors" title="Синхронизирай сега">🔄</button>
+                  <button type="button" onclick="disconnectLocalArchiveFolder()" class="px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white text-[10px] font-bold transition-colors" title="Откачи папката от този компютър">✕</button>
+                </div>
+              </div>
+              <p id="local-sync-status-text" class="text-[10px] text-slate-400 leading-tight">Готова за автоматичен синхрон</p>
+            </div>
+          </div>
+
           <div class="relative">
             <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
             <input
@@ -2218,6 +2237,7 @@
         pushAppHistory({ view: 'accountant', screen: 'home' }, '#companies');
         if (user.company_id) STATE.companyId = user.company_id;
         loadAccountantCompanies();
+        initLocalArchiveSyncUI().then(() => syncLocalArchiveFolder(false));
       } else if (user.role === 'employee') {
         document.getElementById('view-mobile').classList.remove('hidden');
         replaceAppHistory({ view: 'employee' }, '#camera');
@@ -2913,7 +2933,224 @@
         pushAppHistory({ view: 'accountant', screen: 'company', companyId: Number(compId), tab: 'workspace' }, `#company-${compId}`);
       }
       await selectCompany(compId);
+      // Trigger silent local folder sync on company click (counts as user gesture if permission prompt needed!)
+      if (typeof syncLocalArchiveFolder === 'function') {
+        syncLocalArchiveFolder(true, true);
+      }
       try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+    }
+
+    // =========================================================
+    // LOCAL ARCHIVE FOLDER SYNC (Chrome/Edge File System Access API + IndexedDB)
+    // Opt-in per PC: never touches admin's PC unless explicitly connected there!
+    // =========================================================
+    const LOCAL_SYNC_DB_NAME = 'izriadno_local_sync_db';
+    const LOCAL_SYNC_STORE = 'handles';
+    let _localSyncDirHandle = null;
+    let _localSyncRunning = false;
+
+    function _openLocalSyncIDB() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return resolve(null);
+        const req = indexedDB.open(LOCAL_SYNC_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(LOCAL_SYNC_STORE)) {
+            db.createObjectStore(LOCAL_SYNC_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function _saveLocalDirHandle(handle) {
+      const db = await _openLocalSyncIDB();
+      if (!db) return;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(LOCAL_SYNC_STORE, 'readwrite');
+        if (handle) tx.objectStore(LOCAL_SYNC_STORE).put(handle, 'root_dir');
+        else tx.objectStore(LOCAL_SYNC_STORE).delete('root_dir');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function _loadLocalDirHandle() {
+      const db = await _openLocalSyncIDB();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        const tx = db.transaction(LOCAL_SYNC_STORE, 'readonly');
+        const req = tx.objectStore(LOCAL_SYNC_STORE).get('root_dir');
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    function _sanitizeFsName(name, fallback = 'Item') {
+      const cleaned = String(name || fallback)
+        .replace(/[\\/:*?"<>|]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/\.+$/, '');
+      return cleaned.slice(0, 80) || fallback;
+    }
+
+    function _updateLocalSyncUI(connected, folderName = '', statusMsg = '') {
+      const discEl = document.getElementById('local-sync-disconnected');
+      const connEl = document.getElementById('local-sync-connected');
+      const lblEl = document.getElementById('local-sync-folder-label');
+      const stEl = document.getElementById('local-sync-status-text');
+      if (!discEl || !connEl) return;
+      discEl.classList.toggle('hidden', !!connected);
+      connEl.classList.toggle('hidden', !connected);
+      if (lblEl && folderName) lblEl.innerText = `📁 ${folderName}`;
+      if (stEl && statusMsg) stEl.innerText = statusMsg;
+    }
+
+    async function initLocalArchiveSyncUI() {
+      const box = document.getElementById('local-sync-box');
+      if (!box) return;
+      if (typeof window.showDirectoryPicker !== 'function') {
+        box.classList.add('hidden');
+        return;
+      }
+      box.classList.remove('hidden');
+      try {
+        _localSyncDirHandle = await _loadLocalDirHandle();
+        if (_localSyncDirHandle) {
+          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Свързана папка — готова за синхрон');
+        } else {
+          _updateLocalSyncUI(false);
+        }
+      } catch (e) {
+        _updateLocalSyncUI(false);
+      }
+    }
+
+    async function connectLocalArchiveFolder() {
+      if (typeof window.showDirectoryPicker !== 'function') {
+        alert('Автоматичната локална папка работи в Google Chrome и Microsoft Edge.');
+        return;
+      }
+      try {
+        const handle = await window.showDirectoryPicker({ id: 'izriadno-archive', mode: 'readwrite' });
+        _localSyncDirHandle = handle;
+        await _saveLocalDirHandle(handle);
+        _updateLocalSyncUI(true, handle.name || 'Изрядно', 'Свързано! Синхронизирам...');
+        await syncLocalArchiveFolder(true, false);
+      } catch (e) {
+        if (e && e.name !== 'AbortError') {
+          alert('Неуспешно свързване на папката: ' + e.message);
+        }
+      }
+    }
+
+    async function disconnectLocalArchiveFolder() {
+      if (!confirm('Да откача ли локалната папка „Изрядно“ от този компютър? (Вече записаните файлове на диска ви НЕ се изтриват.)')) return;
+      _localSyncDirHandle = null;
+      try { await _saveLocalDirHandle(null); } catch (e) {}
+      _updateLocalSyncUI(false);
+    }
+
+    async function syncLocalArchiveFolder(allowPrompt = false, quiet = false) {
+      if (_localSyncRunning) return;
+      if (!_localSyncDirHandle) {
+        try { _localSyncDirHandle = await _loadLocalDirHandle(); } catch (e) {}
+      }
+      if (!_localSyncDirHandle) return;
+
+      try {
+        let perm = await _localSyncDirHandle.queryPermission({ mode: 'readwrite' });
+        if (perm !== 'granted') {
+          if (!allowPrompt) {
+            _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Кликнете на фирма или 🔄 за синхрон');
+            return;
+          }
+          perm = await _localSyncDirHandle.requestPermission({ mode: 'readwrite' });
+        }
+        if (perm !== 'granted') {
+          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Изчаква разрешение за папката');
+          return;
+        }
+      } catch (e) {
+        return;
+      }
+
+      _localSyncRunning = true;
+      _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Проверявам за нови файлове...');
+      try {
+        const res = await fetch('/api/accountant/local-sync-manifest');
+        if (!res.ok) {
+          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Грешка при проверка на архива');
+          return;
+        }
+        const manifest = await res.json();
+        const companies = manifest.companies || [];
+        let savedCount = 0;
+        let skippedCount = 0;
+
+        // If user picked a parent folder not already named Изрядно, create/use subfolder "Изрядно" inside it
+        const rootNameLow = (_localSyncDirHandle.name || '').trim().toLowerCase();
+        const baseDir = (rootNameLow === 'изрядно' || rootNameLow === 'izriadno')
+          ? _localSyncDirHandle
+          : await _localSyncDirHandle.getDirectoryHandle('Изрядно', { create: true });
+
+        for (const comp of companies) {
+          const compDirName = _sanitizeFsName(comp.name, `Firma_${comp.id}`);
+          const compDir = await baseDir.getDirectoryHandle(compDirName, { create: true });
+          const multiLoc = Number(comp.locations_count || 1) > 1;
+
+          for (const f of (comp.files || [])) {
+            let parentDir = compDir;
+            if (multiLoc) {
+              const locDirName = _sanitizeFsName(f.location_name, 'Обект');
+              parentDir = await parentDir.getDirectoryHandle(locDirName, { create: true });
+            }
+            const periodDir = await parentDir.getDirectoryHandle(_sanitizeFsName(f.period, 'Архив'), { create: true });
+            const subDir = await periodDir.getDirectoryHandle(_sanitizeFsName(f.subfolder, 'Фактури'), { create: true });
+            const safeFname = _sanitizeFsName(f.filename, `file_${f.id}`);
+
+            // Check if file already exists on THIS PC (size > 0) -> skip instantly!
+            let alreadyExists = false;
+            try {
+              const existingHandle = await subDir.getFileHandle(safeFname);
+              const existingFile = await existingHandle.getFile();
+              if (existingFile && existingFile.size > 0) {
+                alreadyExists = true;
+              }
+            } catch (notFound) {}
+
+            if (alreadyExists) {
+              skippedCount++;
+              continue;
+            }
+
+            _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', `Свалям (${savedCount + 1}) ${safeFname.slice(0, 26)}...`);
+            const fRes = await fetch(f.url);
+            if (!fRes.ok) continue;
+            const blob = await fRes.blob();
+            const fh = await subDir.getFileHandle(safeFname, { create: true });
+            const writable = await fh.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            savedCount++;
+          }
+        }
+
+        const nowTime = new Date().toLocaleTimeString('bg-BG', { hour: '2-digit', minute: '2-digit' });
+        const msg = savedCount > 0
+          ? `✅ Записани ${savedCount} нови файла (${nowTime})`
+          : `✅ Актуално (${skippedCount} файла на диска, ${nowTime})`;
+        _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', msg);
+      } catch (err) {
+        console.warn('Local sync error:', err);
+        if (!quiet) {
+          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', '⚠️ Временна грешка при синхрон');
+        }
+      } finally {
+        _localSyncRunning = false;
+      }
     }
 
     function renderAccountantCompaniesSidebar() {
