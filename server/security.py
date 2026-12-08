@@ -102,13 +102,13 @@ def clear_session_cookie(response: Response, request: Request = None):
 _RATE_BUCKETS = {}
 
 
-def check_rate_limit(key: str, max_attempts: int = 12, window_seconds: int = 300):
+def check_rate_limit(key: str, max_attempts: int = 12, window_seconds: int = 300, detail_msg: str = None):
     now = time.time()
     bucket = [t for t in _RATE_BUCKETS.get(key, []) if now - t < window_seconds]
     if len(bucket) >= max_attempts:
         raise HTTPException(
             status_code=429,
-            detail="Твърде много опити за вход. Моля, изчакайте 5 минути и опитайте отново.",
+            detail=detail_msg or "Твърде много опити за вход. Моля, изчакайте 5 минути и опитайте отново.",
         )
     bucket.append(now)
     _RATE_BUCKETS[key] = bucket

@@ -501,6 +501,54 @@ def run_all_tests():
     finally:
         ledger.DIR_OPEN = orig_open_dir
 
+    # ------------------------------------------------------------------
+    # 8. ANTI-FLOOD UPLOAD PROTECTION (формат, лимит/мин, дневен таван)
+    # ------------------------------------------------------------------
+    print("\n[8] Anti-Flood защита при качване (.exe/.html -> 400, flood/мин -> 429, дневен таван -> 429)")
+    r_bad_ext = c_emp_b.post(
+        "/api/upload",
+        data={"company_id": str(comp_b_id), "location_id": str(loc_b_id), "year": "2026", "month": "12", "doc_type": "invoice"},
+        files={"file": ("malware.exe", io.BytesIO(b"MZ1234"), "application/octet-stream")},
+    )
+    check("Блокира опасен файл malware.exe -> 400", r_bad_ext.status_code == 400, f"got {r_bad_ext.status_code}")
+
+    r_bad_html = c_emp_b.post(
+        "/api/upload",
+        data={"company_id": str(comp_b_id), "location_id": str(loc_b_id), "year": "2026", "month": "12", "doc_type": "invoice"},
+        files={"file": ("phish.html", io.BytesIO(b"<script>alert(1)</script>"), "text/html")},
+    )
+    check("Блокира HTML/JS файл phish.html -> 400", r_bad_html.status_code == 400, f"got {r_bad_html.status_code}")
+
+    # Test per-minute flood limit (temporarily set limit to 8/min for fast test; c_emp_b already uploaded 5+ in stress test!)
+    orig_rpm = app_main.UPLOAD_RATE_LIMIT_PER_MIN
+    orig_cap = app_main.UPLOAD_DAILY_CAP_EMPLOYEE
+    try:
+        app_main.UPLOAD_RATE_LIMIT_PER_MIN = 8
+        hit_429_rpm = False
+        for k in range(10):
+            rr = c_emp_b.post(
+                "/api/upload",
+                data={"company_id": str(comp_b_id), "location_id": str(loc_b_id), "year": "2026", "month": "12", "doc_type": "invoice"},
+                files={"file": (f"flood_{k}.jpg", io.BytesIO(fake_jpg), "image/jpeg")},
+            )
+            if rr.status_code == 429:
+                hit_429_rpm = True
+                break
+        check("Спира автоматичен flood на качвания (лимит/мин -> 429)", hit_429_rpm)
+
+        # Test 24h daily cap per location
+        app_main.UPLOAD_RATE_LIMIT_PER_MIN = 200
+        app_main.UPLOAD_DAILY_CAP_EMPLOYEE = 3
+        r_cap = c_emp_a.post(
+            "/api/upload",
+            data={"company_id": str(comp_a_id), "location_id": str(loc_a_id), "year": "2026", "month": "12", "doc_type": "invoice"},
+            files={"file": ("over_cap.jpg", io.BytesIO(fake_jpg), "image/jpeg")},
+        )
+        check("Спира надвишен 24-часов таван на обект -> 429", r_cap.status_code == 429, f"got {r_cap.status_code}: {r_cap.text[:120]}")
+    finally:
+        app_main.UPLOAD_RATE_LIMIT_PER_MIN = orig_rpm
+        app_main.UPLOAD_DAILY_CAP_EMPLOYEE = orig_cap
+
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")
     print("=" * 72)

@@ -43,6 +43,13 @@ os.makedirs(STORAGE_DIR, exist_ok=True)
 os.makedirs(STATIC_DIR, exist_ok=True)
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB hard limit (protects Render 512 MB RAM)
+UPLOAD_RATE_LIMIT_PER_MIN = int(os.environ.get("UPLOAD_RATE_LIMIT_PER_MIN", "30"))
+UPLOAD_DAILY_CAP_EMPLOYEE = int(os.environ.get("UPLOAD_DAILY_CAP_EMPLOYEE", "250"))
+UPLOAD_DAILY_CAP_ACCOUNTANT = int(os.environ.get("UPLOAD_DAILY_CAP_ACCOUNTANT", "500"))
+ALLOWED_UPLOAD_EXTS = {
+    ".jpg", ".jpeg", ".png", ".webp", ".heic",
+    ".pdf", ".xls", ".xlsx", ".csv", ".xml", ".txt", ".mt940", ".sta",
+}
 
 def _safe_basename(name: Optional[str], default: str = "file.bin") -> str:
     raw = (name or default).replace("\\", "/")
@@ -1192,6 +1199,49 @@ async def upload_document(
     verify_location_access(user, company_id, location_id, conn)
     c = conn.cursor()
 
+    # 1. Anti-Flood Layer 1: Strict file-extension allowlist (rejects .exe/.html/.js/.zip spam before reading bytes)
+    orig_name = _safe_basename(file.filename, "upload.jpg")
+    ext = os.path.splitext(orig_name)[1].lower()
+    if not ext:
+        ext = ".jpg"
+    if ext not in ALLOWED_UPLOAD_EXTS:
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Неподдържан файлов формат ({ext}). Разрешени са снимки, PDF и счетоводни/банкови файлове.",
+        )
+
+    # 2. Anti-Flood Layer 2: Per-minute rate limit (stops automated flood bots immediately)
+    role = user.get("role", "employee")
+    if role != "admin":
+        rate_key = f"upload:{role}:{user.get('id') or location_id}"
+        try:
+            check_rate_limit(
+                rate_key,
+                max_attempts=UPLOAD_RATE_LIMIT_PER_MIN,
+                window_seconds=60,
+                detail_msg=f"Твърде много качвания за кратко време (макс. {UPLOAD_RATE_LIMIT_PER_MIN} файла/мин). Моля, изчакайте 1 минута.",
+            )
+        except HTTPException:
+            conn.close()
+            raise
+
+        # 3. Anti-Flood Layer 3: Per-location 24-hour DB cap (protects Neon storage from spam floods)
+        daily_cap = UPLOAD_DAILY_CAP_EMPLOYEE if role == "employee" else UPLOAD_DAILY_CAP_ACCOUNTANT
+        cutoff_24h = (now_bg() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
+        c.execute(
+            "SELECT COUNT(*) as cnt FROM documents WHERE location_id = ? AND uploaded_at >= ?",
+            (location_id, cutoff_24h),
+        )
+        row_cnt = c.fetchone()
+        cnt_24h = int((row_cnt["cnt"] if row_cnt else 0) or 0)
+        if cnt_24h >= daily_cap:
+            conn.close()
+            raise HTTPException(
+                status_code=429,
+                detail=f"Достигнат е дневният лимит за качване на този обект ({daily_cap} файла/24ч). Свържете се с администратор при нужда.",
+            )
+
     # Get or create batch
     c.execute("""
         SELECT id FROM batches 
@@ -1212,10 +1262,6 @@ async def upload_document(
     batch_dir = os.path.join(STORAGE_DIR, "uploads", str(company_id), str(location_id), f"{year}_{month:02d}")
     os.makedirs(batch_dir, exist_ok=True)
 
-    orig_name = _safe_basename(file.filename, "upload.jpg")
-    ext = os.path.splitext(orig_name)[1].lower()
-    if not ext:
-        ext = ".jpg"
     unique_filename = f"DOC_{now_bg().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}{ext}"
     target_path = os.path.join(batch_dir, unique_filename)
 
