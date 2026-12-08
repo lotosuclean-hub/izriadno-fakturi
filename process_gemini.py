@@ -31,6 +31,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 
 import engine
+import jev_advisor
 import ledger
 import sync
 
@@ -433,6 +434,11 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
 
         target_period = resolve_target_period(parsed.get("date", ""), manifest, parsed.get("doc_type", "Ф-ра"), parsed.get("direction", "purchase"))
         file_type, doc_category, partner, total_amt, inv_rows = build_microinvest_rows(parsed, manifest, memory, target_period)
+        # По желание (неактивен по подразбиране): Jev смислов одит, само ако JEV_ENABLED=true + TYPESAFE_API_KEY
+        if jev_advisor.is_enabled() and inv_rows:
+            jev_res = jev_advisor.audit_semantic_risk(parsed, chosen_account=inv_rows[0].get("Сметки", ""))
+            if jev_res.get("needs_review"):
+                print(f"  [JEV Предупреждение] {zip_fn}: {' | '.join(jev_res.get('reasons') or [])}")
         grouped_rows.setdefault((target_period, file_type), []).extend(inv_rows)
         to_archive.append({
             "doc_id": dmeta["doc_id"],
