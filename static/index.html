@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Изрядно - Счетоводна Платформа</title>
+  <title>СалдоПро - Счетоводна Платформа</title>
   <link rel="manifest" href="/static/manifest.json">
   <meta name="theme-color" content="#0f172a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Изрядно">
+  <meta name="apple-mobile-web-app-title" content="СалдоПро">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -244,12 +244,12 @@
   <div id="master-gatekeeper" class="fixed inset-0 z-[99999] bg-slate-950 flex flex-col items-center justify-center p-4">
     <div class="max-w-md w-full bg-slate-900 border border-slate-800 p-8 rounded-3xl shadow-2xl text-center space-y-6">
       
-      <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-emerald-500 flex items-center justify-center font-bold text-white text-3xl shadow-xl mx-auto">
-        И
+      <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-emerald-500 flex items-center justify-center font-extrabold text-white text-2xl tracking-tight shadow-xl mx-auto">
+        СП
       </div>
       
       <div class="space-y-2">
-        <h2 class="text-xl md:text-2xl font-black text-white">Платформа „Изрядно“</h2>
+        <h2 class="text-xl md:text-2xl font-black text-white">Платформа „СалдоПро“</h2>
         <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
           <span>🔒</span> Системата е в процес на внедряване
         </div>
@@ -298,7 +298,7 @@
       </form>
 
       <div class="pt-2 text-[11px] text-slate-500">
-        © 2026 Изрядно. Всички права запазени.
+        © 2026 СалдоПро. Всички права запазени.
       </div>
 
     </div>
@@ -309,11 +309,11 @@
   <!-- ========================================== -->
   <header class="max-w-7xl w-full mx-auto mb-6 bg-slate-900/90 border border-slate-800 p-4 rounded-2xl flex items-center justify-between gap-4 shadow-xl backdrop-blur-md">
     <div class="flex items-center gap-3 cursor-pointer" onclick="showLandingPage()">
-      <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-emerald-500 flex items-center justify-center font-bold text-white text-lg shadow-md">
-        И
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-emerald-500 flex items-center justify-center font-extrabold text-white text-base tracking-tight shadow-md">
+        СП
       </div>
       <div>
-        <h1 class="font-bold text-base md:text-lg leading-tight text-white">Изрядно</h1>
+        <h1 class="font-bold text-base md:text-lg leading-tight text-white">СалдоПро</h1>
         <p class="text-[11px] text-slate-400">Автоматизация за счетоводен софтуер</p>
       </div>
     </div>
@@ -584,13 +584,13 @@
           <!-- Local Archive Folder Sync Bar (Opt-in per PC via Chrome/Edge File System Access API) -->
           <div id="local-sync-box" class="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800 space-y-1.5 text-[11px]">
             <div id="local-sync-disconnected" class="flex items-center justify-between gap-2">
-              <button type="button" onclick="connectLocalArchiveFolder()" class="w-full py-1.5 px-2.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/35 font-bold transition-colors flex items-center justify-center gap-1.5" title="Избери локална папка Изрядно на този компютър за автоматично сваляне на архива">
-                <span>📁</span> Свържи папка „Изрядно“
+              <button type="button" onclick="connectLocalArchiveFolder()" class="w-full py-1.5 px-2.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/35 font-bold transition-colors flex items-center justify-center gap-1.5" title="Избери локална папка СалдоПро на този компютър за автоматично сваляне на архива">
+                <span>📁</span> Свържи папка „СалдоПро“
               </button>
             </div>
             <div id="local-sync-connected" class="hidden space-y-1.5">
               <div class="flex items-center justify-between gap-1.5">
-                <span class="font-bold text-emerald-400 truncate flex items-center gap-1" id="local-sync-folder-label">📁 Изрядно</span>
+                <span class="font-bold text-emerald-400 truncate flex items-center gap-1" id="local-sync-folder-label">📁 СалдоПро</span>
                 <div class="flex items-center gap-1 shrink-0">
                   <button type="button" onclick="syncLocalArchiveFolder(true)" class="px-2 py-0.5 rounded-md bg-emerald-600/25 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 font-bold text-[10px] transition-colors" title="Синхронизирай сега">🔄</button>
                   <button type="button" onclick="disconnectLocalArchiveFolder()" class="px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white text-[10px] font-bold transition-colors" title="Откачи папката от този компютър">✕</button>
@@ -625,8 +625,8 @@
         <!-- RIGHT WELCOME ILLUSTRATION PANEL (no inner card — seamless directly on the main card) -->
         <div class="flex-1 min-w-0 bg-slate-900/80 border border-slate-800 rounded-2xl p-5 md:p-8 shadow-xl flex flex-col items-center justify-center text-center gap-6">
           <div class="w-full max-w-3xl px-2 flex items-center justify-center">
-            <img src="/static/accountant_hero_light.png?v=1" alt="Изрядно счетоводство" class="acc-hero-light w-full max-h-[340px] object-contain select-none pointer-events-none" />
-            <img src="/static/accountant_hero_dark.png?v=1" alt="Изрядно счетоводство" class="acc-hero-dark w-full max-h-[340px] object-contain select-none pointer-events-none" />
+            <img src="/static/accountant_hero_light.png?v=1" alt="СалдоПро счетоводство" class="acc-hero-light w-full max-h-[340px] object-contain select-none pointer-events-none" />
+            <img src="/static/accountant_hero_dark.png?v=1" alt="СалдоПро счетоводство" class="acc-hero-dark w-full max-h-[340px] object-contain select-none pointer-events-none" />
           </div>
           <div class="max-w-lg space-y-1.5">
             <h2 class="text-3xl md:text-4xl font-bold text-white leading-tight tracking-wide" style="font-family: 'Caveat', cursive;">По-малко въвеждане. Повече време.</h2>
@@ -3019,7 +3019,7 @@
       try {
         _localSyncDirHandle = await _loadLocalDirHandle();
         if (_localSyncDirHandle) {
-          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Свързана папка — готова за синхрон');
+          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'СалдоПро', 'Свързана папка — готова за синхрон');
         } else {
           _updateLocalSyncUI(false);
         }
@@ -3034,10 +3034,10 @@
         return;
       }
       try {
-        const handle = await window.showDirectoryPicker({ id: 'izriadno-archive', mode: 'readwrite' });
+        const handle = await window.showDirectoryPicker({ id: 'saldopro-archive', mode: 'readwrite' });
         _localSyncDirHandle = handle;
         await _saveLocalDirHandle(handle);
-        _updateLocalSyncUI(true, handle.name || 'Изрядно', 'Свързано! Синхронизирам...');
+        _updateLocalSyncUI(true, handle.name || 'СалдоПро', 'Свързано! Синхронизирам...');
         await syncLocalArchiveFolder(true, false);
       } catch (e) {
         if (e && e.name !== 'AbortError') {
@@ -3047,7 +3047,7 @@
     }
 
     async function disconnectLocalArchiveFolder() {
-      if (!confirm('Да откача ли локалната папка „Изрядно“ от този компютър? (Вече записаните файлове на диска ви НЕ се изтриват.)')) return;
+      if (!confirm('Да откача ли локалната папка „СалдоПро“ от този компютър? (Вече записаните файлове на диска ви НЕ се изтриват.)')) return;
       _localSyncDirHandle = null;
       try { await _saveLocalDirHandle(null); } catch (e) {}
       _updateLocalSyncUI(false);
@@ -3064,13 +3064,13 @@
         let perm = await _localSyncDirHandle.queryPermission({ mode: 'readwrite' });
         if (perm !== 'granted') {
           if (!allowPrompt) {
-            _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Кликнете на фирма или 🔄 за синхрон');
+            _updateLocalSyncUI(true, _localSyncDirHandle.name || 'СалдоПро', 'Кликнете на фирма или 🔄 за синхрон');
             return;
           }
           perm = await _localSyncDirHandle.requestPermission({ mode: 'readwrite' });
         }
         if (perm !== 'granted') {
-          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Изчаква разрешение за папката');
+          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'СалдоПро', 'Изчаква разрешение за папката');
           return;
         }
       } catch (e) {
@@ -3078,11 +3078,11 @@
       }
 
       _localSyncRunning = true;
-      _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Проверявам за нови файлове...');
+      _updateLocalSyncUI(true, _localSyncDirHandle.name || 'СалдоПро', 'Проверявам за нови файлове...');
       try {
         const res = await fetch('/api/accountant/local-sync-manifest');
         if (!res.ok) {
-          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', 'Грешка при проверка на архива');
+          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'СалдоПро', 'Грешка при проверка на архива');
           return;
         }
         const manifest = await res.json();
@@ -3090,11 +3090,11 @@
         let savedCount = 0;
         let skippedCount = 0;
 
-        // If user picked a parent folder not already named Изрядно, create/use subfolder "Изрядно" inside it
+        // If user picked a parent folder not already named СалдоПро, create/use subfolder "СалдоПро" inside it
         const rootNameLow = (_localSyncDirHandle.name || '').trim().toLowerCase();
-        const baseDir = (rootNameLow === 'изрядно' || rootNameLow === 'izriadno')
+        const baseDir = (rootNameLow === 'салдопро' || rootNameLow === 'saldopro')
           ? _localSyncDirHandle
-          : await _localSyncDirHandle.getDirectoryHandle('Изрядно', { create: true });
+          : await _localSyncDirHandle.getDirectoryHandle('СалдоПро', { create: true });
 
         for (const comp of companies) {
           const compDirName = _sanitizeFsName(comp.name, `Firma_${comp.id}`);
@@ -3126,7 +3126,7 @@
               continue;
             }
 
-            _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', `Свалям (${savedCount + 1}) ${safeFname.slice(0, 26)}...`);
+            _updateLocalSyncUI(true, _localSyncDirHandle.name || 'СалдоПро', `Свалям (${savedCount + 1}) ${safeFname.slice(0, 26)}...`);
             const fRes = await fetch(f.url);
             if (!fRes.ok) continue;
             const blob = await fRes.blob();
@@ -3142,11 +3142,11 @@
         const msg = savedCount > 0
           ? `✅ Записани ${savedCount} нови файла (${nowTime})`
           : `✅ Актуално (${skippedCount} файла на диска, ${nowTime})`;
-        _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', msg);
+        _updateLocalSyncUI(true, _localSyncDirHandle.name || 'СалдоПро', msg);
       } catch (err) {
         console.warn('Local sync error:', err);
         if (!quiet) {
-          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'Изрядно', '⚠️ Временна грешка при синхрон');
+          _updateLocalSyncUI(true, _localSyncDirHandle.name || 'СалдоПро', '⚠️ Временна грешка при синхрон');
         }
       } finally {
         _localSyncRunning = false;

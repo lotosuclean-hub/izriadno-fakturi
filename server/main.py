@@ -280,7 +280,7 @@ def register(req: RegisterRequest):
     conn.close()
 
     notify_admin_telegram(
-        "🔔 Нова заявка за регистрация в Изрядно!\n"
+        "🔔 Нова заявка за регистрация в СалдоПро!\n"
         f"🏢 Кантора: {firm_name or '—'}" + (f" (ЕИК {uic})" if uic else "") + "\n"
         f"👤 Лице: {full_name}\n"
         f"📞 Тел: {phone or '—'}\n"
