@@ -130,6 +130,7 @@ class RegisterRequest(BaseModel):
     uic: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[str] = None
+    accounting_software: Optional[str] = None
     username: str
     password: str
 
@@ -139,6 +140,7 @@ class ProfileUpdateRequest(BaseModel):
     uic: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[str] = None
+    accounting_software: Optional[str] = None
 
 class CompanyUpdateRequest(BaseModel):
     name: str
@@ -254,6 +256,7 @@ def register(req: RegisterRequest):
     uic = (req.uic or "").strip() or None
     phone = (req.phone or "").strip() or None
     email = (req.email or "").strip() or None
+    acc_sw = (req.accounting_software or "Microinvest Делта Pro").strip()[:80] or "Microinvest Делта Pro"
 
     if not uname or len(uname) < 3:
         raise HTTPException(status_code=400, detail="Потребителското име трябва да е поне 3 символа.")
@@ -273,15 +276,16 @@ def register(req: RegisterRequest):
 
     pwd_hash = hash_password(pwd)
     c.execute("""
-        INSERT INTO users (username, password_hash, role, company_id, full_name, firm_name, uic, phone, email, approval_status)
-        VALUES (?, ?, 'accountant', NULL, ?, ?, ?, ?, ?, 'pending')
-    """, (uname, pwd_hash, full_name, firm_name, uic, phone, email))
+        INSERT INTO users (username, password_hash, role, company_id, full_name, firm_name, uic, phone, email, accounting_software, approval_status)
+        VALUES (?, ?, 'accountant', NULL, ?, ?, ?, ?, ?, ?, 'pending')
+    """, (uname, pwd_hash, full_name, firm_name, uic, phone, email, acc_sw))
     conn.commit()
     conn.close()
 
     notify_admin_telegram(
         "🔔 Нова заявка за регистрация в СалдоПро!\n"
         f"🏢 Кантора: {firm_name or '—'}" + (f" (ЕИК {uic})" if uic else "") + "\n"
+        f"💻 Програма: {acc_sw}\n"
         f"👤 Лице: {full_name}\n"
         f"📞 Тел: {phone or '—'}\n"
         f"✉️ Имейл: {email or '—'}\n"
@@ -418,6 +422,7 @@ def update_my_profile(req: ProfileUpdateRequest, request: Request, response: Res
     uic = (req.uic or "").strip() or None
     phone = (req.phone or "").strip() or None
     email = (req.email or "").strip() or None
+    acc_sw = (req.accounting_software or "Microinvest Делта Pro").strip()[:80] or "Microinvest Делта Pro"
 
     conn = get_connection()
     c = conn.cursor()
@@ -445,6 +450,7 @@ def admin_list_registrations(user: dict = Depends(require_admin)):
     c = conn.cursor()
     c.execute("""
         SELECT id, username, full_name, firm_name, uic, phone, email,
+               COALESCE(accounting_software, 'Microinvest Делта Pro') as accounting_software,
                COALESCE(approval_status, 'approved') as approval_status, created_at
         FROM users
         WHERE role = 'accountant'

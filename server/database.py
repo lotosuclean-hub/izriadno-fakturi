@@ -166,6 +166,7 @@ def init_db():
             uic TEXT,
             phone TEXT,
             email TEXT,
+            accounting_software TEXT DEFAULT 'Microinvest Делта Pro',
             approval_status TEXT DEFAULT 'approved',
             created_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (company_id) REFERENCES companies(id),
@@ -289,6 +290,7 @@ def init_db():
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS uic TEXT")
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT")
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT")
+        c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS accounting_software TEXT DEFAULT 'Microinvest Делта Pro'")
         c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS approval_status TEXT DEFAULT 'approved'")
     else:
         c.execute("PRAGMA table_info(companies)")
@@ -356,6 +358,8 @@ def init_db():
             c.execute("ALTER TABLE users ADD COLUMN phone TEXT")
         if "email" not in user_cols:
             c.execute("ALTER TABLE users ADD COLUMN email TEXT")
+        if "accounting_software" not in user_cols:
+            c.execute("ALTER TABLE users ADD COLUMN accounting_software TEXT DEFAULT 'Microinvest Делта Pro'")
         if "approval_status" not in user_cols:
             c.execute("ALTER TABLE users ADD COLUMN approval_status TEXT DEFAULT 'approved'")
 
