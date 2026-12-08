@@ -848,6 +848,8 @@ def get_company_archive(
     user: dict = Depends(require_user)
 ):
     """Дигитален Архив на обработените и преименувани фактури за фирмата (подредени по реалния месец на фактурата)."""
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Само счетоводител или администратор има достъп до Дигиталния Архив.")
     conn = get_connection()
     verify_company_access(user, company_id, conn)
     c = conn.cursor()
@@ -1942,6 +1944,8 @@ def get_company_invoice_counter(
     Брояч и сверка на обработените фактури по доставчик (с номерата, датите и сумите).
     Многостраничните фактури със същия доставчик и номер се броят като 1 хартиена фактура.
     """
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Само счетоводител или администратор има достъп до Сверката на фактури.")
     conn = get_connection()
     verify_company_access(user, company_id, conn)
     c = conn.cursor()
