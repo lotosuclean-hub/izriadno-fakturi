@@ -392,6 +392,115 @@ def run_all_tests():
     check("Auto-Auditor пуска изрядна фактура", a3["ok"] is True)
     check("Jev адаптерът е спящ по подразбиране (0 заявки)", jev_advisor.is_enabled() is False)
 
+    # ------------------------------------------------------------------
+    # 6. CONCURRENCY STRESS TEST (10 паралелни снимки от 2 фирми + 15MB лимит)
+    # ------------------------------------------------------------------
+    print("\n[6] Стрес тест: 10 едновременни качвания от 2 магазина + 15 MB лимит")
+    import concurrent.futures
+    import xlrd
+    import ledger
+
+    # Login 2 separate mobile employee clients (Shop A1 with PIN 9182, Shop B1 with PIN 3579)
+    c_emp_a = make_client()
+    c_emp_b = make_client()
+    check("Стрес: Служител А1 влиза с новия ПИН 9182", c_emp_a.post("/api/auth/pin-login", json={"pin_code": "9182"}).status_code == 200)
+    check("Стрес: Служител Б1 влиза с ПИН 3579", c_emp_b.post("/api/auth/pin-login", json={"pin_code": "3579"}).status_code == 200)
+
+    medium_jpg = b"\xff\xd8\xff\xe0" + (b"\x42" * (250 * 1024)) + b"\xff\xd9"
+
+    def _upload_worker(tag, src_jar, cid, lid, idx):
+        # Simulate concurrent photo uploads from already-logged-in mobile sessions
+        cli = make_client()
+        for ck in src_jar:
+            cli.jar.set_cookie(ck)
+        ur = cli.post(
+            "/api/upload",
+            data={"company_id": str(cid), "location_id": str(lid), "year": "2026", "month": "12", "doc_type": "invoice"},
+            files={"file": (f"stress_{tag}_{idx}.jpg", io.BytesIO(medium_jpg), "image/jpeg")},
+        )
+        return (tag, idx, ur.status_code)
+
+    t0 = time.time()
+    tasks = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+        for i in range(5):
+            tasks.append(ex.submit(_upload_worker, "A", c_emp_a.jar, comp_a_id, loc_a_id, i))
+            tasks.append(ex.submit(_upload_worker, "B", c_emp_b.jar, comp_b_id, loc_b_id, i))
+        results = [f.result() for f in tasks]
+    elapsed = time.time() - t0
+    ok_uploads = [r for r in results if r[2] == 200]
+    check(f"Всички 10 паралелни качвания (по 250 KB) минаха с 200 за {elapsed:.2f}s", len(ok_uploads) == 10, f"results={results}")
+
+    docs_a = c_a.get(f"/api/batches/{comp_a_id}/{loc_a_id}/2026/12").json().get("documents", [])
+    docs_b = c_b.get(f"/api/batches/{comp_b_id}/{loc_b_id}/2026/12").json().get("documents", [])
+    names_a = [d.get("original_name", "") for d in docs_a]
+    names_b = [d.get("original_name", "") for d in docs_b]
+    check("Фирма А има точно 5-те си стрес снимки и 0 от Фирма Б",
+          sum(n.startswith("stress_A_") for n in names_a) == 5 and not any(n.startswith("stress_B_") for n in names_a),
+          f"names_a={names_a}")
+    check("Фирма Б има точно 5-те си стрес снимки и 0 от Фирма А",
+          sum(n.startswith("stress_B_") for n in names_b) == 5 and not any(n.startswith("stress_A_") for n in names_b),
+          f"names_b={names_b}")
+
+    # Oversized upload (>15 MB) MUST be rejected with 413
+    oversized = b"\xff\xd8\xff\xe0" + (b"\x00" * (15 * 1024 * 1024 + 10240)) + b"\xff\xd9"
+    r_big = c_emp_b.post(
+        "/api/upload",
+        data={"company_id": str(comp_b_id), "location_id": str(loc_b_id), "year": "2026", "month": "12", "doc_type": "invoice"},
+        files={"file": ("huge.jpg", io.BytesIO(oversized), "image/jpeg")},
+    )
+    check("Защита срещу файл > 15 MB -> 413", r_big.status_code == 413, f"got {r_big.status_code}: {r_big.text[:120]}")
+
+    # ------------------------------------------------------------------
+    # 7. MULTI-COMPANY LEDGER & MICROINVEST .XLS ISOLATION TEST
+    # ------------------------------------------------------------------
+    print("\n[7] Multi-Company Ledger & Microinvest .xls изолация (2 фирми едновременно)")
+    orig_open_dir = ledger.DIR_OPEN
+    ledger.DIR_OPEN = os.path.join(TMP_DIR, "otvoreni")
+    try:
+        man_a = {"accountant_name": "kantora_a", "company_name": "ФИРМА А ЕООД", "uic": "205551112", "location_code": "O1", "location_name": "Обект А1"}
+        man_b = {"accountant_name": "kantora_b", "company_name": "ФИРМА Б ООД", "uic": "131063188", "location_code": "O1", "location_name": "Обект Б1"}
+        dir_a = ledger._open_folder_for(man_a, 2026, 12)
+        dir_b = ledger._open_folder_for(man_b, 2026, 12)
+        os.makedirs(dir_a, exist_ok=True)
+        os.makedirs(dir_b, exist_ok=True)
+        check("Отворените папки на Фирма А и Фирма Б са 100% отделни", dir_a != dir_b and "205551112" in dir_a and "131063188" in dir_b, f"a={dir_a} b={dir_b}")
+
+        rows_a = [{
+            "Сума*": "100.00(1|100.00);20.00", "Сметки": "304/1/1;453/1/2-401", "Дата": "07.12.2026",
+            "Партньор": "ДОСТАВЧИК АЛФА ЕООД", "Булстат/ЕИК": "131063188", "ДДС Номер": "BG131063188", "IBAN": "",
+            "Документ": "0000001111", "Тип": "Ф-ра", "Дата на документа": "07.12.2026", "Основание": "покупка стоки",
+            "Забележка": "Обект А1", "Втора забележка": "bank", "Вид сделка": "3 - Покупки с право на ПДК",
+            "VIES": 1, "Месец за експорт": "01.12.2026",
+        }]
+        rows_b = [{
+            "Сума*": "50.00;10.00", "Сметки": "602/1;453/1-401", "Дата": "07.12.2026",
+            "Партньор": "ДОСТАВЧИК БЕТА ООД", "Булстат/ЕИК": "205551112", "ДДС Номер": "BG205551112", "IBAN": "",
+            "Документ": "0000002222", "Тип": "Ф-ра", "Дата на документа": "07.12.2026", "Основание": "услуга",
+            "Забележка": "Обект Б1", "Втора забележка": "bank", "Вид сделка": "3 - Покупки с право на ПДК",
+            "VIES": 1, "Месец за експорт": "01.12.2026",
+        }]
+        xls_a = os.path.join(dir_a, "OPEN_Pokupki_205551112_O1_2026-12.xls")
+        xls_b = os.path.join(dir_b, "OPEN_Pokupki_131063188_O1_2026-12.xls")
+        engine.save_as_model_xls(rows_a, xls_a, export_period="2026-12")
+        engine.save_as_model_xls(rows_b, xls_b, export_period="2026-12")
+
+        aud_a = engine.audit_microinvest_xls(xls_a, file_type="purchase_xls", expected_period="2026-12")
+        aud_b = engine.audit_microinvest_xls(xls_b, file_type="purchase_xls", expected_period="2026-12")
+        check("Microinvest .xls одит за Фирма А -> 0 грешки", aud_a["ok"], f"errs={aud_a['errors']}")
+        check("Microinvest .xls одит за Фирма Б -> 0 грешки", aud_b["ok"], f"errs={aud_b['errors']}")
+
+        sh_a = xlrd.open_workbook(xls_a).sheet_by_index(0)
+        sh_b = xlrd.open_workbook(xls_b).sheet_by_index(0)
+        partners_a = [str(sh_a.cell_value(r, 3)) for r in range(1, sh_a.nrows)]
+        partners_b = [str(sh_b.cell_value(r, 3)) for r in range(1, sh_b.nrows)]
+        check("XLS на Фирма А съдържа САМО нейния доставчик (0 смесване)",
+              partners_a == ["ДОСТАВЧИК АЛФА ЕООД"], f"partners_a={partners_a}")
+        check("XLS на Фирма Б съдържа САМО нейния доставчик (0 смесване)",
+              partners_b == ["ДОСТАВЧИК БЕТА ООД"], f"partners_b={partners_b}")
+    finally:
+        ledger.DIR_OPEN = orig_open_dir
+
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")
     print("=" * 72)
