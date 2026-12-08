@@ -483,6 +483,26 @@ def admin_reject_registration(target_user_id: int, user: dict = Depends(require_
     conn.close()
     return {"success": True, "message": f"Заявката на {u['full_name']} ({u['username']}) беше отхвърлена."}
 
+@app.delete("/api/admin/registrations/{target_user_id}")
+def admin_delete_registration(target_user_id: int, user: dict = Depends(require_admin)):
+    """Изтрива окончателно отхвърлена/тестова заявка на счетоводител (само ако няма фирми!)."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, username, full_name FROM users WHERE id = ? AND role = 'accountant'", (target_user_id,))
+    u = c.fetchone()
+    if not u:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Потребителят не е намерен.")
+    c.execute("SELECT COUNT(*) as cnt FROM companies WHERE accountant_user_id = ?", (target_user_id,))
+    comp_cnt = int((c.fetchone() or {}).get("cnt") or 0)
+    if comp_cnt > 0:
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Не може да се изтрие профил с {comp_cnt} активни фирми!")
+    c.execute("DELETE FROM users WHERE id = ?", (target_user_id,))
+    conn.commit()
+    conn.close()
+    return {"success": True, "message": f"Записът на {u['full_name']} ({u['username']}) беше изтрит окончателно."}
+
 class BillingRateUpdateRequest(BaseModel):
     price_per_invoice: float
 
