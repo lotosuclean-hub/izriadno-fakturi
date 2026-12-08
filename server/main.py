@@ -832,6 +832,18 @@ def get_company(company_id: int, user: dict = Depends(require_user)):
     d["chart_of_accounts"] = coa
     d["chart_of_accounts_count"] = len(coa)
     d.pop("chart_of_accounts_json", None)
+    pr_sup_cnt = 0
+    pr_cli_cnt = 0
+    if d.get("partner_rules_json"):
+        try:
+            pr_obj = json.loads(d["partner_rules_json"])
+            pr_sup_cnt = len(pr_obj.get("suppliers") or {})
+            pr_cli_cnt = len(pr_obj.get("clients") or {})
+        except Exception:
+            pass
+    d["partner_rules_suppliers_count"] = pr_sup_cnt
+    d["partner_rules_clients_count"] = pr_cli_cnt
+    d.pop("partner_rules_json", None)
     return {"company": d}
 
 def _resolve_doc_year_month(detected_date: Optional[str], fallback_year: int, fallback_month: int) -> tuple:
@@ -1086,6 +1098,97 @@ async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)
         "filename": file.filename,
         "accounts": accounts,
         "message": f"Успешно зареден файл „{file.filename}“ ({'; '.join(summary_parts)})."
+    }
+
+@app.post("/api/companies/{company_id}/import-partner-history")
+async def import_partner_history(company_id: int, file: UploadFile = File(...), user: dict = Depends(require_user)):
+    """
+    Обучава автоматично постоянните доставчици и клиенти на фирмата (кой контрагент
+    на коя сметка се контира) от качен Хронологичен регистър или стар експорт от Microinvest.
+    """
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Нямате права за обучение на контрагентите.")
+    conn_chk = get_connection()
+    verify_company_access(user, company_id, conn_chk)
+    conn_chk.close()
+    import json, csv
+
+    raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Файлът е твърде голям (максимум 15 MB).")
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    rows_matrix = []
+
+    try:
+        if ext == ".xls":
+            import xlrd
+            wb = xlrd.open_workbook(file_contents=raw_bytes)
+            sh = wb.sheet_by_index(0)
+            for r in range(sh.nrows):
+                rows_matrix.append([sh.cell_value(r, c) for c in range(sh.ncols)])
+        elif ext == ".xlsx":
+            import openpyxl
+            wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+            sh = wb[wb.sheetnames[0]]
+            for row in sh.iter_rows(values_only=True):
+                rows_matrix.append([("" if v is None else v) for v in row])
+        elif ext == ".csv":
+            text = raw_bytes.decode("utf-8-sig", errors="replace")
+            delim = ";" if text.count(";") >= text.count(",") else ","
+            for row in csv.reader(io.StringIO(text), delimiter=delim):
+                rows_matrix.append(row)
+        else:
+            raise HTTPException(status_code=400, detail="Поддържат се само .xls, .xlsx или .csv файлове от Microinvest!")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Грешка при четене на файла: {str(e)}")
+
+    import engine as _eng
+    learned = _eng.learn_partners_from_rows(rows_matrix)
+    sup_cnt = len(learned.get("suppliers") or {})
+    cli_cnt = len(learned.get("clients") or {})
+    if sup_cnt == 0 and cli_cnt == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Не бяха открити разпознаваеми счетоводни статии с партньори (колони Партньор + Сметки или Дебит/Кредит).",
+        )
+
+    conn = get_connection()
+    c = conn.cursor()
+    # Merge with any previously learned partners so uploading multiple months accumulates cleanly
+    c.execute("SELECT partner_rules_json FROM companies WHERE id = ?", (company_id,))
+    prev_row = c.fetchone()
+    merged = {"suppliers": {}, "clients": {}}
+    if prev_row and prev_row["partner_rules_json"]:
+        try:
+            prev_data = json.loads(prev_row["partner_rules_json"])
+            merged["suppliers"].update(prev_data.get("suppliers") or {})
+            merged["clients"].update(prev_data.get("clients") or {})
+        except Exception:
+            pass
+    merged["suppliers"].update(learned.get("suppliers") or {})
+    merged["clients"].update(learned.get("clients") or {})
+
+    safe_fname = _safe_basename(file.filename, "hronologichen.xls")
+    c.execute("""
+        UPDATE companies
+        SET partner_rules_file = ?, partner_rules_json = ?
+        WHERE id = ?
+    """, (safe_fname, json.dumps(merged, ensure_ascii=False), company_id))
+    conn.commit()
+    conn.close()
+
+    total_sup = len(merged["suppliers"])
+    total_cli = len(merged["clients"])
+    return {
+        "success": True,
+        "suppliers_count": total_sup,
+        "clients_count": total_cli,
+        "newly_learned_suppliers": sup_cnt,
+        "newly_learned_clients": cli_cnt,
+        "filename": safe_fname,
+        "message": f"Обучени са {total_sup} доставчици и {total_cli} клиенти от „{safe_fname}“! Вече ще се контират 1:1 по вашия стил."
     }
 
 @app.put("/api/companies/{company_id}")
@@ -1583,7 +1686,7 @@ def admin_download_package_zip(package_id: int, user: dict = Depends(require_adm
         SELECT p.*,
                comp.name as company_name, comp.uic as company_uic, comp.vat_number as company_vat,
                comp.mol as company_mol, comp.iban as company_iban, comp.bank_name as company_bank,
-               comp.chart_of_accounts_json, COALESCE(comp.vat_cutoff_day, 14) as vat_cutoff_day,
+               comp.chart_of_accounts_json, comp.partner_rules_json, COALESCE(comp.vat_cutoff_day, 14) as vat_cutoff_day,
                loc.name as location_name, loc.code as location_code,
                loc.stock_account, loc.revenue_account,
                loc.bank_account, loc.vat_purchase_account,
@@ -1654,6 +1757,12 @@ def admin_download_package_zip(package_id: int, user: dict = Depends(require_adm
             try:
                 coa_parsed = json.loads(pkg["chart_of_accounts_json"])
                 zf.writestr("smetkoplan.json", json.dumps(coa_parsed, ensure_ascii=False, indent=2))
+            except Exception:
+                pass
+        if pkg.get("partner_rules_json"):
+            try:
+                pr_parsed = json.loads(pkg["partner_rules_json"])
+                zf.writestr("partner_rules.json", json.dumps(pr_parsed, ensure_ascii=False, indent=2))
             except Exception:
                 pass
         for idx, d in enumerate(docs):

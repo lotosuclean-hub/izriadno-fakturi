@@ -1229,6 +1229,195 @@ def auto_bootstrap_memory_from_coa(uic: str, company_name: str, coa: list, force
     return memory
 
 
+def learn_partners_from_rows(rows_matrix: list) -> dict:
+    """
+    Обучава автоматично постоянните доставчици (`suppliers`) и клиенти (`clients`) на фирмата
+    от качен Хронологичен регистър или стар Microinvest експорт (`.xls` / `.xlsx` / `.csv`).
+    Поддържа двата формата:
+      A) Model.xls формат: колона `Сметки` (`304/1/1;453/1/2-401`, `411-702/1/1;453/2/2`)
+      B) Хронологичен регистър: отделни колони `Дебит` и `Кредит`
+    """
+    from collections import Counter
+
+    if not rows_matrix or len(rows_matrix) < 2:
+        return {"suppliers": {}, "clients": {}, "rows_scanned": 0}
+
+    def _find_col(headers, keywords, exclude=None):
+        for idx, h in enumerate(headers):
+            if exclude and idx in exclude:
+                continue
+            for kw in keywords:
+                if kw in h:
+                    return idx
+        return None
+
+    hdr_idx = 0
+    col_partner = col_eik = col_reason = col_expr = col_dt = col_kt = None
+    for r_i, raw_row in enumerate(rows_matrix[:20]):
+        hl = [str(x or "").strip().lower() for x in raw_row]
+        cp = _find_col(hl, ["партньор", "контрагент", "доставчик", "клиент", "partner"])
+        ce = _find_col(hl, ["сметки", "контировка", "accounts"])
+        cdt = _find_col(hl, ["дебит", "дт", "debit"])
+        ckt = _find_col(hl, ["кредит", "кт", "credit"], exclude={cdt} if cdt is not None else None)
+        if cp is not None and (ce is not None or (cdt is not None and ckt is not None)):
+            hdr_idx = r_i
+            col_partner = cp
+            col_expr = ce
+            col_dt = cdt
+            col_kt = ckt
+            col_eik = _find_col(hl, ["булстат", "еик", "uic", "eik"])
+            col_reason = _find_col(hl, ["основание", "забележка", "reason", "описание"])
+            break
+
+    if col_partner is None:
+        return {"suppliers": {}, "clients": {}, "rows_scanned": 0}
+
+    def _clean_acc(val) -> str:
+        s = str(val or "").strip().replace(" ", "").replace("%", "")
+        if re.match(r"^\d+\.0$", s):
+            s = s[:-2]
+        return s
+
+    def _norm_key(name: str) -> str:
+        return re.sub(r"\s+", " ", re.sub(r"[\"'„“«»]", "", name.lower())).strip()
+
+    # Counters: norm_key -> {"names": Counter, "eiks": Counter, "accounts": Counter, "reasons": Counter}
+    sup_stats = {}
+    cli_stats = {}
+    rows_scanned = 0
+
+    def _record(bucket, p_name, eik, acc, reason):
+        k = _norm_key(p_name)
+        if not k or len(k) < 2:
+            return
+        st = bucket.setdefault(k, {"names": Counter(), "eiks": Counter(), "accounts": Counter(), "reasons": Counter()})
+        st["names"][p_name] += 1
+        if eik:
+            st["eiks"][eik] += 1
+        st["accounts"][acc] += 1
+        if reason:
+            st["reasons"][reason] += 1
+
+    expense_prefixes = ("304", "302", "301", "601", "602", "609", "629", "20", "21", "402")
+    revenue_prefixes = ("701", "702", "703", "709", "704")
+
+    for row in rows_matrix[hdr_idx + 1:]:
+        if not row or col_partner >= len(row):
+            continue
+        p_name = str(row[col_partner] or "").strip()
+        if not p_name or p_name.lower() in ("общо", "всичко", "total", "партньор", "контрагент"):
+            continue
+        eik = re.sub(r"\D", "", str(row[col_eik] or "")) if (col_eik is not None and col_eik < len(row)) else ""
+        reason = str(row[col_reason] or "").strip() if (col_reason is not None and col_reason < len(row)) else ""
+
+        dt_accs = []
+        kt_accs = []
+        if col_expr is not None and col_expr < len(row):
+            expr = str(row[col_expr] or "").strip()
+            if "-" in expr:
+                left, right = expr.split("-", 1)
+                dt_accs = [_clean_acc(a) for a in left.split(";") if _clean_acc(a)]
+                kt_accs = [_clean_acc(a) for a in right.split(";") if _clean_acc(a)]
+        elif col_dt is not None and col_kt is not None:
+            if col_dt < len(row) and col_kt < len(row):
+                da = _clean_acc(row[col_dt])
+                ka = _clean_acc(row[col_kt])
+                if da:
+                    dt_accs = [da]
+                if ka:
+                    kt_accs = [ka]
+
+        if not dt_accs or not kt_accs:
+            continue
+        rows_scanned += 1
+
+        # Purchase leg: Credit is 401* and Debit has expense/stock account (ignore 453* VAT and 501/503/509 settlements)
+        if any(ka == "401" or ka.startswith("401/") for ka in kt_accs):
+            for da in dt_accs:
+                if da.startswith("453") or da.startswith(("501", "503", "509")):
+                    continue
+                if da.startswith(expense_prefixes):
+                    _record(sup_stats, p_name, eik, da, reason)
+                    break
+
+        # Sale leg: Debit is 411* and Credit has revenue account
+        elif any(da == "411" or da.startswith("411/") for da in dt_accs):
+            for ka in kt_accs:
+                if ka.startswith("453") or ka.startswith(("501", "503", "509")):
+                    continue
+                if ka.startswith(revenue_prefixes):
+                    _record(cli_stats, p_name, eik, ka, reason)
+                    break
+
+    def _finalize(stats_dict):
+        out = {}
+        for k, st in stats_dict.items():
+            best_name = st["names"].most_common(1)[0][0]
+            best_acc = st["accounts"].most_common(1)[0][0]
+            best_eik = st["eiks"].most_common(1)[0][0] if st["eiks"] else ""
+            best_reason = st["reasons"].most_common(1)[0][0] if st["reasons"] else ""
+            entry = {
+                "official_name": best_name,
+                "account": best_acc,
+                "seen_count": sum(st["accounts"].values()),
+            }
+            if best_eik:
+                entry["eik"] = best_eik
+            if best_reason:
+                entry["reason"] = best_reason
+            out[best_name] = entry
+        return out
+
+    return {
+        "suppliers": _finalize(sup_stats),
+        "clients": _finalize(cli_stats),
+        "rows_scanned": rows_scanned,
+    }
+
+
+def merge_learned_partners_into_memory(uic: str, company_name: str, learned: dict, coa: list = None) -> dict:
+    """
+    Обединява обучените доставчици и клиенти в `config/memory_<ЕИК>.json`,
+    без да презаписва ръчно настроени правила.
+    """
+    uic_clean = re.sub(r"\D", "", str(uic or ""))
+    if not uic_clean:
+        return load_company_memory(uic)
+    memory = load_company_memory(uic_clean)
+    if coa and not memory.get("expense_rules_by_location"):
+        memory = auto_bootstrap_memory_from_coa(uic_clean, company_name, coa)
+    memory.setdefault("company_name", company_name)
+    memory.setdefault("uic", uic_clean)
+    sups = memory.setdefault("suppliers", {})
+    clis = memory.setdefault("clients", {})
+
+    existing_sup_keys = {k.lower().strip() for k in sups.keys()}
+    added_s = 0
+    for name, info in (learned.get("suppliers") or {}).items():
+        if name.lower().strip() not in existing_sup_keys:
+            sups[name] = info
+            existing_sup_keys.add(name.lower().strip())
+            added_s += 1
+
+    existing_cli_keys = {k.lower().strip() for k in clis.keys()}
+    added_c = 0
+    for name, info in (learned.get("clients") or {}).items():
+        if name.lower().strip() not in existing_cli_keys:
+            clis[name] = info
+            existing_cli_keys.add(name.lower().strip())
+            added_c += 1
+
+    if added_s or added_c:
+        cfg_dir = os.path.join(BASE_DIR, "config")
+        os.makedirs(cfg_dir, exist_ok=True)
+        path = os.path.join(cfg_dir, f"memory_{uic_clean}.json")
+        tmp_path = path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(memory, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    return memory
+
+
 def resolve_partner_accounting(
     memory: dict,
     partner_name: str,

@@ -359,6 +359,14 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
         memory = engine.auto_bootstrap_memory_from_coa(str(manifest["uic"]), manifest["company_name"], coa)
         if memory.get("inferred_accounts"):
             print(f"  [AUTO-COA] Създаден автоматичен счетоводен профил от ОВ/Сметкоплан: {memory['inferred_accounts']}")
+    pr_path = os.path.join(pkg_dir, "partner_rules.json")
+    if os.path.exists(pr_path):
+        try:
+            learned_pr = json.load(open(pr_path, "r", encoding="utf-8"))
+            memory = engine.merge_learned_partners_into_memory(str(manifest["uic"]), manifest["company_name"], learned_pr, coa=coa)
+            print(f"  [AUTO-PARTNERS] Синхронизирани обучени контрагенти ({len(memory.get('suppliers') or {})} доставчици, {len(memory.get('clients') or {})} клиенти)")
+        except Exception as pe:
+            print(f"  [!] Предупреждение при partner_rules.json: {pe}")
 
     docs_meta = manifest.get("documents") or []
     grouped_rows = {}  # (period, file_type) -> list of rows

@@ -127,6 +127,8 @@ def init_db():
             bank_name TEXT,
             chart_of_accounts_file TEXT,
             chart_of_accounts_json TEXT,
+            partner_rules_file TEXT,
+            partner_rules_json TEXT,
             vat_cutoff_day INTEGER DEFAULT 14,
             accountant_user_id INTEGER,
             created_at {dt_type} DEFAULT CURRENT_TIMESTAMP
@@ -272,6 +274,8 @@ def init_db():
     # Safe migrations for existing databases (PostgreSQL & SQLite)
     if pg:
         c.execute("ALTER TABLE companies ADD COLUMN IF NOT EXISTS chart_of_accounts_json TEXT")
+        c.execute("ALTER TABLE companies ADD COLUMN IF NOT EXISTS partner_rules_file TEXT")
+        c.execute("ALTER TABLE companies ADD COLUMN IF NOT EXISTS partner_rules_json TEXT")
         c.execute("ALTER TABLE companies ADD COLUMN IF NOT EXISTS vat_cutoff_day INTEGER DEFAULT 14")
         c.execute("ALTER TABLE locations ADD COLUMN IF NOT EXISTS bank_account TEXT DEFAULT '503'")
         c.execute("ALTER TABLE locations ADD COLUMN IF NOT EXISTS vat_purchase_account TEXT DEFAULT '453/1'")
@@ -293,6 +297,10 @@ def init_db():
             c.execute("ALTER TABLE companies ADD COLUMN accountant_user_id INTEGER")
         if "chart_of_accounts_json" not in comp_cols:
             c.execute("ALTER TABLE companies ADD COLUMN chart_of_accounts_json TEXT")
+        if "partner_rules_file" not in comp_cols:
+            c.execute("ALTER TABLE companies ADD COLUMN partner_rules_file TEXT")
+        if "partner_rules_json" not in comp_cols:
+            c.execute("ALTER TABLE companies ADD COLUMN partner_rules_json TEXT")
         if "vat_cutoff_day" not in comp_cols:
             c.execute("ALTER TABLE companies ADD COLUMN vat_cutoff_day INTEGER DEFAULT 14")
 

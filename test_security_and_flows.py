@@ -580,6 +580,41 @@ def run_all_tests():
     check("Авто-разпознава активната банка 503/2 (а не нулевата 503/1)", det.get("bank_account") == "503/2", f"det={det}")
     check("Авто-разпознава ДДС покупки 453/1/2 и такси 629/2", det.get("vat_purchase") == "453/1/2" and det.get("bank_fees") == "629/2", f"det={det}")
 
+    # ------------------------------------------------------------------
+    # 10. CHRONOLOGICAL REGISTER PARTNER LEARNING (Model.xls & Дебит/Кредит)
+    # ------------------------------------------------------------------
+    print("\n[10] Обучение на контрагенти от Хронологичен регистър + RBAC")
+    sample_chron_csv = (
+        "Хронологичен регистър;;;;;\n"
+        "Дата;Дебит;Кредит;Партньор;Булстат;Основание\n"
+        "05.11.2026;304/1/1;401;КАМКО ЕООД;103111222;покупка стоки\n"
+        "05.11.2026;453/1/2;401;КАМКО ЕООД;103111222;ДДС\n"
+        "05.11.2026;401;509/1;КАМКО ЕООД;103111222;разплащане\n"
+        "08.11.2026;602/4;401;ЕКОНТ ЕКСПРЕС ООД;117047646;куриер\n"
+        "12.11.2026;601/1;401;ЕЛЕКТРОХОЛД ПРОДАЖБИ ЕАД;131279088;ел. енергия\n"
+        "15.11.2026;411;702/1/1;БИОРЕСТАРТ ООД;205123456;продажба стоки\n"
+    ).encode("utf-8")
+    # RBAC: Accountant B & Employee MUST be blocked with 403!
+    _chk403("Б -> import-partner-history на Фирма А -> 403", c_b.post(
+        f"/api/companies/{comp_a_id}/import-partner-history",
+        files={"file": ("hron.csv", io.BytesIO(sample_chron_csv), "text/csv")},
+    ))
+    _chk403("Служител -> import-partner-history -> 403", c_emp_a.post(
+        f"/api/companies/{comp_a_id}/import-partner-history",
+        files={"file": ("hron.csv", io.BytesIO(sample_chron_csv), "text/csv")},
+    ))
+    r_pr = c_a.post(
+        f"/api/companies/{comp_a_id}/import-partner-history",
+        files={"file": ("hron_nov.csv", io.BytesIO(sample_chron_csv), "text/csv")},
+    )
+    check("Счетоводител А обучава контрагенти от Хронологичен регистър -> 200", r_pr.status_code == 200, r_pr.text[:200])
+    pr_j = r_pr.json()
+    check("Научени са точно 3 доставчика (КАМКО, ЕКОНТ, ЕЛЕКТРОХОЛД) и 1 клиент (БИОРЕСТАРТ)",
+          pr_j.get("suppliers_count") == 3 and pr_j.get("clients_count") == 1, f"got {pr_j}")
+    comp_a_after = c_a.get(f"/api/companies/{comp_a_id}").json()["company"]
+    check("GET /api/companies/{compA} връща броя обучени контрагенти (3/1)",
+          comp_a_after.get("partner_rules_suppliers_count") == 3 and comp_a_after.get("partner_rules_clients_count") == 1)
+
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")
     print("=" * 72)
