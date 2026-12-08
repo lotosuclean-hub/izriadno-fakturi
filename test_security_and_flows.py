@@ -579,6 +579,10 @@ def run_all_tests():
     check("Авто-разпознава активната каса 509/1 (а не нулевата 501)", det.get("cash_account") == "509/1", f"det={det}")
     check("Авто-разпознава активната банка 503/2 (а не нулевата 503/1)", det.get("bank_account") == "503/2", f"det={det}")
     check("Авто-разпознава ДДС покупки 453/1/2 и такси 629/2", det.get("vat_purchase") == "453/1/2" and det.get("bank_fees") == "629/2", f"det={det}")
+    loc_a_after = c_a.get(f"/api/companies/{comp_a_id}/locations").json()["locations"][0]
+    check("Автоматично попълва Банка (503/2) и ДДС пок. (453/1/2) в полетата на Обект А1",
+          loc_a_after.get("bank_account") == "503/2" and loc_a_after.get("vat_purchase_account") == "453/1/2",
+          f"loc={loc_a_after}")
 
     # ------------------------------------------------------------------
     # 10. CHRONOLOGICAL REGISTER PARTNER LEARNING (Model.xls & Дебит/Кредит)

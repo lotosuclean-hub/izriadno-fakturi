@@ -1059,16 +1059,6 @@ async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)
     if not accounts:
         raise HTTPException(status_code=400, detail="Не бяха открити валидни счетоводни сметки във файла.")
 
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("""
-        UPDATE companies
-        SET chart_of_accounts_file = ?, chart_of_accounts_json = ?
-        WHERE id = ?
-    """, (file.filename, json.dumps(accounts, ensure_ascii=False), company_id))
-    conn.commit()
-    conn.close()
-
     active_count = sum(1 for a in accounts if a.get("has_turnover") is True)
     auto_detected = {}
     try:
@@ -1076,6 +1066,52 @@ async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)
         auto_detected = _eng.infer_accounts_from_coa(accounts)
     except Exception:
         pass
+
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        UPDATE companies
+        SET chart_of_accounts_file = ?, chart_of_accounts_json = ?
+        WHERE id = ?
+    """, (file.filename, json.dumps(accounts, ensure_ascii=False), company_id))
+
+    # Auto-fill location analytical accounts ONLY when still at factory defaults (never overwrites custom setups!)
+    locations_updated = 0
+    if auto_detected:
+        c.execute("""
+            SELECT id, stock_account, revenue_account, bank_account, vat_purchase_account
+            FROM locations WHERE company_id = ?
+        """, (company_id,))
+        locs = [dict(r) for r in c.fetchall()]
+        is_single_loc = len(locs) == 1
+        for loc in locs:
+            new_stock = loc.get("stock_account")
+            new_rev = loc.get("revenue_account")
+            new_bank = loc.get("bank_account")
+            new_vat = loc.get("vat_purchase_account")
+            changed = False
+            if is_single_loc and auto_detected.get("stock") and (new_stock or "").strip() in ("", "304", "304/1", "304/1/1"):
+                new_stock = auto_detected["stock"]
+                changed = True
+            if is_single_loc and auto_detected.get("revenue") and (new_rev or "").strip() in ("", "702", "702/1", "702/1/1"):
+                new_rev = auto_detected["revenue"]
+                changed = True
+            if auto_detected.get("bank_account") and (new_bank or "").strip() in ("", "503"):
+                new_bank = auto_detected["bank_account"]
+                changed = True
+            if auto_detected.get("vat_purchase") and (new_vat or "").strip() in ("", "453/1"):
+                new_vat = auto_detected["vat_purchase"]
+                changed = True
+            if changed:
+                c.execute("""
+                    UPDATE locations
+                    SET stock_account = ?, revenue_account = ?, bank_account = ?, vat_purchase_account = ?
+                    WHERE id = ?
+                """, (new_stock, new_rev, new_bank, new_vat, loc["id"]))
+                locations_updated += 1
+
+    conn.commit()
+    conn.close()
 
     summary_parts = []
     if is_trial_balance:

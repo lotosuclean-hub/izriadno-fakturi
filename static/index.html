@@ -3078,6 +3078,11 @@
         if (res.ok && data.success) {
           alert('✅ ' + data.message);
           await loadCompanyDetails();
+          // Refresh the open Edit modal so auto-filled location accounts appear immediately
+          const modalEl = document.getElementById('modal-edit-company');
+          if (modalEl && !modalEl.classList.contains('hidden')) {
+            await openEditCompanyModal();
+          }
         } else {
           alert('❌ ' + (data.detail || 'Грешка при обучение на контрагентите'));
         }
@@ -3104,6 +3109,11 @@
         if (res.ok && data.success) {
           alert('✅ ' + data.message);
           await loadCompanyDetails();
+          // Refresh the open Edit modal so auto-filled location accounts appear immediately
+          const modalEl = document.getElementById('modal-edit-company');
+          if (modalEl && !modalEl.classList.contains('hidden')) {
+            await openEditCompanyModal();
+          }
         } else {
           alert('❌ ' + (data.detail || 'Грешка при качване на сметкоплана'));
         }
