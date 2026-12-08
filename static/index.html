@@ -1415,6 +1415,72 @@
   </div>
 
   <!-- ========================================== -->
+  <!-- MODAL: ADD NEW COMPANY (➕ Нова фирма)     -->
+  <!-- ========================================== -->
+  <div id="modal-add-company" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-900/95">
+        <h3 class="font-bold text-lg text-white flex items-center gap-2">
+          <span>➕</span> Нова клиентска фирма
+        </h3>
+        <button type="button" onclick="closeAddCompanyModal()" class="text-slate-400 hover:text-white text-xl leading-none px-2">✕</button>
+      </div>
+      <form onsubmit="submitAddCompanyModal(event)" class="p-5 space-y-4 text-sm">
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-slate-300">Име на фирмата *</label>
+          <input type="text" id="add-comp-name" required placeholder="напр. АЛФА ТРЕЙД ЕООД"
+            class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-white outline-none transition-colors">
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-slate-300">ЕИК / Булстат *</label>
+            <input type="text" id="add-comp-uic" required maxlength="13" inputmode="numeric" placeholder="9 или 13 цифри"
+              oninput="syncNewCompanyVatField()"
+              class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-white font-mono outline-none transition-colors">
+          </div>
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-slate-300 flex items-center justify-between">
+              <span>ДДС №</span>
+              <label class="inline-flex items-center gap-1 text-[11px] font-normal text-slate-400 cursor-pointer">
+                <input type="checkbox" id="add-comp-has-vat" checked onchange="syncNewCompanyVatField()" class="accent-emerald-500">
+                По ДДС
+              </label>
+            </label>
+            <input type="text" id="add-comp-vat" placeholder="BG..."
+              class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-white font-mono outline-none transition-colors">
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-slate-300">МОЛ (по желание)</label>
+            <input type="text" id="add-comp-mol" placeholder="Име и фамилия"
+              class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-white outline-none transition-colors">
+          </div>
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-slate-300">ДДС срок (ден 1–14)</label>
+            <input type="number" id="add-comp-cutoff" min="1" max="14" value="14"
+              class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-white font-mono outline-none transition-colors">
+          </div>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-semibold text-slate-300">IBAN (по желание)</label>
+          <input type="text" id="add-comp-iban" placeholder="BG..."
+            class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-white font-mono outline-none transition-colors">
+        </div>
+        <p id="add-comp-error" class="hidden text-xs text-rose-400 font-semibold"></p>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="closeAddCompanyModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-colors">
+            Отказ
+          </button>
+          <button type="submit" id="btn-submit-add-company" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg transition-all active:scale-95">
+            ✅ Създай фирма
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
   <!-- MODAL: EDIT COMPANY & OBJECTS              -->
   <!-- ========================================== -->
   <div id="modal-edit-company" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -2436,6 +2502,7 @@
         { id: 'modal-view-document', fn: () => closeDocPreviewDirect() },
         { id: 'modal-user-profile', fn: () => closeUserProfileModal() },
         { id: 'modal-edit-company', fn: () => closeEditCompanyModal() },
+        { id: 'modal-add-company', fn: () => closeAddCompanyModal() },
         { id: 'modal-accountant-camera', fn: () => closeDesktopCameraModal() },
         { id: 'modal-login', fn: () => closeLoginModal() },
         { id: 'modal-register', fn: () => closeRegisterModal() },
@@ -2937,33 +3004,97 @@
       }
     }
 
-    async function promptAddNewCompany() {
-      const name = prompt('Име на новата фирма (напр. АЛФА ТРЕЙД ЕООД):');
-      if (!name || !name.trim()) return;
-      const uic = prompt('ЕИК / Булстат на фирмата (9 или 13 цифри):');
-      if (!uic || !uic.trim()) return;
-      const mol = prompt('МОЛ (по желание, може да оставите празно):') || '';
+    function promptAddNewCompany() {
+      openAddCompanyModal();
+    }
+
+    function openAddCompanyModal() {
+      const m = document.getElementById('modal-add-company');
+      if (!m) return;
+      ['add-comp-name', 'add-comp-uic', 'add-comp-vat', 'add-comp-mol', 'add-comp-iban'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      const hasVat = document.getElementById('add-comp-has-vat');
+      if (hasVat) hasVat.checked = true;
+      const cutoff = document.getElementById('add-comp-cutoff');
+      if (cutoff) cutoff.value = '14';
+      const errEl = document.getElementById('add-comp-error');
+      if (errEl) { errEl.innerText = ''; errEl.classList.add('hidden'); }
+      m.classList.remove('hidden');
+      setTimeout(() => document.getElementById('add-comp-name')?.focus(), 50);
+    }
+
+    function closeAddCompanyModal() {
+      document.getElementById('modal-add-company')?.classList.add('hidden');
+    }
+
+    function syncNewCompanyVatField() {
+      const uic = (document.getElementById('add-comp-uic')?.value || '').replace(/\D/g, '');
+      const hasVat = document.getElementById('add-comp-has-vat')?.checked;
+      const vatEl = document.getElementById('add-comp-vat');
+      if (!vatEl) return;
+      if (hasVat) {
+        vatEl.disabled = false;
+        vatEl.value = uic ? `BG${uic}` : '';
+      } else {
+        vatEl.value = '';
+        vatEl.disabled = true;
+      }
+    }
+
+    async function submitAddCompanyModal(event) {
+      event.preventDefault();
+      const name = (document.getElementById('add-comp-name')?.value || '').trim();
+      const uic = (document.getElementById('add-comp-uic')?.value || '').replace(/\D/g, '');
+      const hasVat = document.getElementById('add-comp-has-vat')?.checked;
+      const vatNum = hasVat ? ((document.getElementById('add-comp-vat')?.value || '').trim() || `BG${uic}`) : '';
+      const mol = (document.getElementById('add-comp-mol')?.value || '').trim();
+      const iban = (document.getElementById('add-comp-iban')?.value || '').trim().replace(/\s+/g, '');
+      const cutoff = parseInt(document.getElementById('add-comp-cutoff')?.value || '14', 10) || 14;
+      const errEl = document.getElementById('add-comp-error');
+      const btn = document.getElementById('btn-submit-add-company');
+
+      if (!name || (uic.length !== 9 && uic.length !== 13)) {
+        if (errEl) {
+          errEl.innerText = 'Моля, въведете име на фирмата и валиден 9- или 13-цифрен ЕИК.';
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
+      if (errEl) errEl.classList.add('hidden');
+      if (btn) btn.disabled = true;
 
       try {
         const res = await fetch('/api/companies', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            name: name.trim(),
-            uic: uic.trim(),
-            mol: mol.trim() || null,
+            name,
+            uic,
+            vat_number: vatNum,
+            mol: mol || null,
+            iban: iban || null,
+            vat_cutoff_day: Math.max(1, Math.min(14, cutoff)),
             accountant_user_id: currentUser ? currentUser.id : null
           })
         });
         const data = await res.json();
         if (res.ok && data.success) {
+          closeAddCompanyModal();
           alert(`✅ ${data.message}\nНачален ПИН за Обект 1: ${data.default_pin}`);
           await loadAccountantCompanies(data.company_id);
-        } else {
-          alert('❌ ' + (data.detail || 'Грешка при добавяне на фирмата'));
+        } else if (errEl) {
+          errEl.innerText = '❌ ' + (data.detail || 'Грешка при добавяне на фирмата');
+          errEl.classList.remove('hidden');
         }
       } catch (err) {
-        alert('Грешка при връзка със сървъра: ' + err.message);
+        if (errEl) {
+          errEl.innerText = 'Грешка при връзка със сървъра: ' + err.message;
+          errEl.classList.remove('hidden');
+        }
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
 

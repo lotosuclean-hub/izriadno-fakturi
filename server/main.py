@@ -659,7 +659,10 @@ def create_company(req: CompanyCreateRequest, user: dict = Depends(require_user)
     if c.fetchone():
         conn.close()
         raise HTTPException(status_code=400, detail="Фирма с този ЕИК вече съществува в системата")
-    vat = req.vat_number.strip() if req.vat_number else f"BG{req.uic.strip()}"
+    if req.vat_number is None:
+        vat = f"BG{req.uic.strip()}"
+    else:
+        vat = req.vat_number.strip()
     cutoff = max(1, min(14, int(req.vat_cutoff_day or 14)))
     c.execute("""
         INSERT INTO companies (name, uic, vat_number, mol, iban, bank_name, accountant_user_id, vat_cutoff_day)
