@@ -1,4 +1,4 @@
-"""
+r"""
 Автономен обработчик на фактури чрез Gemini API (резервен режим, когато Antigravity е без лимит).
 Работи 100% самостоятелно:
   1. Сваля всички нови снимки от izriadno.com (`sync.cmd_pull_daily`)
@@ -89,13 +89,15 @@ INVOICE_PROMPT = """Ти си експертен български счетов
 """
 
 
-def call_gemini_vision(image_path: str, own_name: str, own_uic: str, api_key: str, model: str) -> dict:
+def call_gemini_vision(image_path: str, own_name: str, own_uic: str, api_key: str, model: str, extra_audit_hint: str = "") -> dict:
     with open(image_path, "rb") as f:
         img_bytes = f.read()
     mime_type = mimetypes.guess_type(image_path)[0] or "image/jpeg"
     b64_img = base64.b64encode(img_bytes).decode("ascii")
 
     prompt = INVOICE_PROMPT.format(own_name=own_name, own_uic=own_uic)
+    if extra_audit_hint:
+        prompt += "\n\n" + extra_audit_hint
     payload = {
         "contents": [
             {
@@ -381,18 +383,53 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
             skipped.append((zip_fn, parsed.get("notes", "Нечетлив")))
             continue
 
-        # Math & zero-total sanity check (blocks broken/incomplete page-1 without totals from polluting ledger)
-        net = float(parsed.get("net_amount") or 0)
-        vat = float(parsed.get("vat_amount") or 0)
-        tot = float(parsed.get("total_amount") or 0)
-        if abs(tot) < 0.01:
-            print(f"  [Пропуснат — нулева сума / междинна страница] {zip_fn}: {parsed.get('notes', '')}")
-            skipped.append((zip_fn, "Нулева сума или междинна страница без тотал"))
-            continue
-        if abs((net + vat) - tot) > 0.05:
-            print(f"  [БЛОКИРАН математическо разминаване] {zip_fn}: {net:.2f} + {vat:.2f} != {tot:.2f} — иска ръчна проверка!")
-            skipped.append((zip_fn, f"Математическо разминаване {net:.2f}+{vat:.2f}!={tot:.2f}"))
-            continue
+        # === СЧЕТОВОДЕН AUTO-AUDITOR (Слой 1: Твърди правила + Слой 2: Автоматичен 2-ри поглед) ===
+        audit = engine.audit_parsed_invoice(parsed, own_uic=str(manifest["uic"]))
+        if not audit["ok"]:
+            print(f"  [AUTO-AUDITOR Слой 1] {zip_fn}: {' | '.join(audit['errors'])}")
+            print(f"  -> Пускам Слой 2 (автоматична втора проверка върху снимката за полета: {', '.join(audit['recheck_fields'])})...")
+            recheck_hint = (
+                "ВНИМАНИЕ — ВТОРА ОДИТОРСКА ПРОВЕРКА! При първото разчитане бяха открити следните критични проблеми:\n"
+                + "\n".join(f"- {err}" for err in audit["errors"])
+                + f"\nПървоначално прочетен JSON: {json.dumps(parsed, ensure_ascii=False)}\n"
+                + "Погледни снимката ИЗКЛЮЧИТЕЛНО внимателно (особено годината на датата, цифрите на ЕИК и сумите ДО/ДДС/Общо) "
+                + "и върни коригирания JSON!"
+            )
+            try:
+                parsed2 = call_gemini_vision(img_path, manifest["company_name"], str(manifest["uic"]), api_key, model, extra_audit_hint=recheck_hint)
+                audit2 = engine.audit_parsed_invoice(parsed2, own_uic=str(manifest["uic"]))
+                if audit2["ok"]:
+                    print(f"  [AUTO-AUDITOR Слой 2 ПОПРАВИ] {zip_fn}: Дата={parsed2.get('date')}, ЕИК={parsed2.get('partner_eik')}, Общо={parsed2.get('total_amount')}")
+                    parsed = parsed2
+                    audit = audit2
+                else:
+                    reason = " | ".join(audit2["errors"])
+                    print(f"  [AUTO-AUDITOR БЛОКИРА] {zip_fn}: Остават грешки след 2-ра проверка -> {reason}")
+                    skipped.append((zip_fn, f"AUTO-AUDITOR БЛОКИРА: {reason}"))
+                    review_path = os.path.join(pkg_dir, "audit_review_needed.json")
+                    review_items = json.load(open(review_path, "r", encoding="utf-8")) if os.path.exists(review_path) else []
+                    review_items.append({
+                        "doc_id": dmeta["doc_id"],
+                        "filename": zip_fn,
+                        "errors": audit2["errors"],
+                        "warnings": audit2["warnings"],
+                        "parsed": parsed2,
+                    })
+                    with open(review_path, "w", encoding="utf-8") as rf:
+                        json.dump(review_items, rf, ensure_ascii=False, indent=2)
+                    continue
+            except Exception as re_err:
+                reason = " | ".join(audit["errors"])
+                print(f"  [AUTO-AUDITOR БЛОКИРА] {zip_fn}: Слой 2 неуспешен ({re_err}) -> {reason}")
+                skipped.append((zip_fn, f"AUTO-AUDITOR БЛОКИРА: {reason}"))
+                continue
+
+        for w in audit.get("warnings") or []:
+            print(f"  [AUTO-AUDITOR Предупреждение] {zip_fn}: {w}")
+        # Clear invalid OCR IBAN if present so it never blocks Microinvest import
+        iban_chk = re.sub(r"\s+", "", str(parsed.get("partner_iban") or "")).upper()
+        if iban_chk and not engine.is_valid_iban(iban_chk):
+            parsed["partner_iban"] = ""
 
         target_period = resolve_target_period(parsed.get("date", ""), manifest, parsed.get("doc_type", "Ф-ра"), parsed.get("direction", "purchase"))
         file_type, doc_category, partner, total_amt, inv_rows = build_microinvest_rows(parsed, manifest, memory, target_period)

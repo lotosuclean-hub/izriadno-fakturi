@@ -348,9 +348,18 @@ def validate_invoices(rows, own_uic: str = None, chart_of_accounts=None):
                     errors.append(f"[ДУБЛИКАТ] {label}: Фактура №{doc_num} от ЕИК {eik} присъства повече от веднъж!")
                 seen_keys.add(key)
 
-        # 5. Дата
-        if not _parse_bg_date(date_str):
+        # 5. Дата (+ контрол за подозрителна дата > 60 дни назад или в бъдещето)
+        dt_parsed = _parse_bg_date(date_str)
+        if not dt_parsed:
             errors.append(f"[ДАТА ГРЕШКА] {label}: Невалидна дата '{date_str}'!")
+        else:
+            doc_dt_str = str(r.get("Дата на документа", "")).strip() or date_str
+            doc_dt = _parse_bg_date(doc_dt_str) or dt_parsed
+            today_d = datetime.now().date()
+            if (doc_dt - today_d).days > 3:
+                warnings.append(f"[БЪДЕЩА ДАТА] {label}: Дата на документа '{doc_dt_str}' е в бъдещето — проверете!")
+            elif (today_d - doc_dt).days > 90:
+                warnings.append(f"[СТАРА ДАТА] {label}: Дата на документа '{doc_dt_str}' е по-стара от 90 дни — проверете годината!")
 
         # 6. Проверка срещу качения индивидуален Сметкоплан на фирмата (цепи по '-' и ';')
         if valid_accounts is not None:
@@ -366,6 +375,109 @@ def validate_invoices(rows, own_uic: str = None, chart_of_accounts=None):
         "errors": errors,
         "warnings": warnings,
         "summary": f"{'✅ ВСИЧКИ ПРОВЕРКИ МИНАХА' if ok else '❌ ОТКРИТИ ГРЕШКИ'}: {len(rows)} фактури | {len(errors)} грешки | {len(warnings)} предупреждения"
+    }
+
+
+def audit_parsed_invoice(parsed: dict, own_uic: str = "", reference_date=None) -> dict:
+    """
+    Слой 1 Счетоводен Auto-Auditor върху суровите данни, прочетени от AI (Gemini Vision),
+    ПРЕДИ фактурата да влезе в регистъра и .xls файла за Microinvest.
+    Проверява:
+      1. Подозрителна дата (> 60 дни назад или > 3 дни в бъдещето — напр. 2024 вместо 2026)
+      2. Контролна цифра на ЕИК (НАП алгоритъм) + защита срещу прочетен собствен ЕИК + ДДС №
+      3. Математика (ДО + ДДС == Общо ±0.03) и реална ДДС ставка (20% / 9% / 0%)
+      4. Валиден IBAN (MOD-97), ако е наличен
+      5. Номер на фактура и консистентност на знаците
+    """
+    errors = []
+    warnings = []
+    recheck_fields = []
+    ref_date = reference_date or datetime.now().date()
+    own_clean = re.sub(r"\D", "", str(own_uic or ""))
+
+    # 1. Дата на документа
+    date_str = str(parsed.get("date") or "").strip()
+    dt = _parse_bg_date(date_str)
+    if not dt:
+        errors.append(f"Невалидна или липсваща дата: '{date_str}' (очаква се DD.MM.YYYY)")
+        recheck_fields.append("date")
+    else:
+        days_future = (dt - ref_date).days
+        days_past = (ref_date - dt).days
+        if days_future > 3:
+            errors.append(f"Датата '{date_str}' е в бъдещето ({days_future} дни напред спрямо {ref_date.strftime('%d.%m.%Y')}) — провери годината/месеца!")
+            recheck_fields.append("date")
+        elif days_past > 60:
+            errors.append(f"Подозрително стара дата '{date_str}' ({days_past} дни назад спрямо {ref_date.strftime('%d.%m.%Y')}) — провери дали годината не е сбъркана (напр. /26 -> 2026)!")
+            recheck_fields.append("date")
+        elif days_past > 35:
+            warnings.append(f"Дата от предходен период '{date_str}' ({days_past} дни назад)")
+
+    # 2. ЕИК и ДДС номер на контрагента
+    eik = re.sub(r"\D", "", str(parsed.get("partner_eik") or ""))
+    vat_num = re.sub(r"\s+", "", str(parsed.get("partner_vat") or "")).upper()
+    if not eik:
+        errors.append("Липсва ЕИК/Булстат на контрагента")
+        recheck_fields.append("partner_eik")
+    else:
+        if own_clean and eik == own_clean:
+            errors.append(f"Прочетен е собственият ЕИК ({eik}) вместо ЕИК на контрагента!")
+            recheck_fields.append("partner_eik")
+        elif len(eik) in (9, 13) and not is_valid_bg_eik(eik):
+            errors.append(f"Невалидна НАП контролна цифра на ЕИК '{eik}' (вероятна OCR грешка в цифра)")
+            recheck_fields.append("partner_eik")
+        if vat_num and vat_num.startswith("BG") and vat_num != f"BG{eik}":
+            errors.append(f"ДДС номер '{vat_num}' не съвпада с ЕИК '{eik}'")
+            recheck_fields.append("partner_eik")
+
+    # 3. Суми и ДДС математика
+    try:
+        net = float(parsed.get("net_amount") or 0.0)
+        vat = float(parsed.get("vat_amount") or 0.0)
+        tot = float(parsed.get("total_amount") or 0.0)
+    except (TypeError, ValueError):
+        errors.append("Невалидни числови стойности за ДО/ДДС/Общо")
+        recheck_fields.append("amounts")
+        net = vat = tot = 0.0
+
+    if abs(tot) < 0.01:
+        errors.append("Нулева обща сума (вероятно междинна страница без тотал)")
+        recheck_fields.append("amounts")
+    else:
+        if (net > 0 and vat < -0.01) or (net < 0 and vat > 0.01):
+            errors.append(f"Смесени знаци на ДО ({net:.2f}) и ДДС ({vat:.2f})")
+            recheck_fields.append("amounts")
+        if abs((net + vat) - tot) > 0.03:
+            errors.append(f"Математическо разминаване: ДО ({net:.2f}) + ДДС ({vat:.2f}) != Общо ({tot:.2f})")
+            recheck_fields.append("amounts")
+        elif abs(net) >= 0.50 and abs(vat) >= 0.01:
+            rate = abs(vat / net)
+            if not (abs(rate - 0.20) <= 0.018 or abs(rate - 0.09) <= 0.012):
+                msg = f"Нестандартна ДДС ставка {rate * 100:.1f}% (ДО={net:.2f}, ДДС={vat:.2f})"
+                if rate > 0.24:
+                    errors.append(msg)
+                    recheck_fields.append("amounts")
+                else:
+                    warnings.append(msg)
+
+    # 4. IBAN (ако е прочетен)
+    iban = re.sub(r"\s+", "", str(parsed.get("partner_iban") or "")).upper()
+    if iban and not is_valid_iban(iban):
+        warnings.append(f"Невалиден IBAN '{iban}' (MOD-97) — ще бъде изчистен, за да не блокира импорта")
+
+    # 5. Номер на фактура
+    inv_num = re.sub(r"\D", "", str(parsed.get("invoice_num") or ""))
+    if not inv_num:
+        errors.append("Липсва номер на фактурата")
+        recheck_fields.append("invoice_num")
+    elif len(eik) in (9, 13) and len(inv_num) > 10:
+        warnings.append(f"Номерът на фактура '{inv_num}' е над 10 цифри ({len(inv_num)} цифри)")
+
+    return {
+        "ok": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings,
+        "recheck_fields": sorted(set(recheck_fields)),
     }
 
 
