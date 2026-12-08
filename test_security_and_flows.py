@@ -549,6 +549,37 @@ def run_all_tests():
         app_main.UPLOAD_RATE_LIMIT_PER_MIN = orig_rpm
         app_main.UPLOAD_DAILY_CAP_EMPLOYEE = orig_cap
 
+    # ------------------------------------------------------------------
+    # 9. TRIAL BALANCE (ОВ) AUTO-DETECTION & AUTO-BOOTSTRAP MEMORY
+    # ------------------------------------------------------------------
+    print("\n[9] Авто-обучение от Оборотна ведомост (ОВ) за нови фирми")
+    sample_tb_csv = (
+        "Оборотна ведомост на ФИРМА А ЕООД;;;;;;;\n"
+        "Сметка;;Начални салда;;Обороти;;Крайни салда;\n"
+        "Номер;Име;Дебит;Кредит;Дебит;Кредит;Дебит;Кредит\n"
+        "101;Основен капитал;0;2500;0;0;0;2500\n"
+        "501;Каса в лева (стара);0;0;0;0;0;0\n"
+        "509/1;Каса в евро;100;0;1500;1200;400;0\n"
+        "503/1;Банка стара;0;0;0;0;0;0\n"
+        "503/2;Разплащателна сметка EUR;500;0;8000;7200;1300;0\n"
+        "453/1/2;ДДС покупки;0;0;600;600;0;0\n"
+        "453/2/2;ДДС продажби;0;0;900;900;0;0\n"
+        "304/1/1;Стоки;200;0;3000;2800;400;0\n"
+        "629/2;Банкови такси;0;0;45;45;0;0\n"
+    ).encode("utf-8")
+    r_coa = c_a.post(
+        f"/api/companies/{comp_a_id}/import-chart-of-accounts",
+        files={"file": ("OV_2026.csv", io.BytesIO(sample_tb_csv), "text/csv")},
+    )
+    check("Качване на Оборотна ведомост -> 200", r_coa.status_code == 200, r_coa.text[:200])
+    coa_j = r_coa.json()
+    check("Разпознава файла като Оборотна ведомост (is_trial_balance=True)", coa_j.get("is_trial_balance") is True)
+    check("Отсява точно 6 активни сметки с оборот (игнорира 101/501/503/1)", coa_j.get("active_count") == 6, f"got {coa_j.get('active_count')}")
+    det = coa_j.get("auto_detected") or {}
+    check("Авто-разпознава активната каса 509/1 (а не нулевата 501)", det.get("cash_account") == "509/1", f"det={det}")
+    check("Авто-разпознава активната банка 503/2 (а не нулевата 503/1)", det.get("bank_account") == "503/2", f"det={det}")
+    check("Авто-разпознава ДДС покупки 453/1/2 и такси 629/2", det.get("vat_purchase") == "453/1/2" and det.get("bank_fees") == "629/2", f"det={det}")
+
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")
     print("=" * 72)

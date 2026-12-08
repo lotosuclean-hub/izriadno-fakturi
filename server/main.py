@@ -986,6 +986,38 @@ async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)
 
     accounts = []
     seen = set()
+    # Detect whether this file is a Trial Balance (Оборотна ведомост) with numeric turnover columns
+    header_cells = [str(h or "").strip().lower() for h in rows_matrix[header_row_idx]]
+    turnover_cols = [
+        idx for idx, h in enumerate(header_cells)
+        if idx not in (col_code, col_name) and any(kw in h for kw in ("оборот", "салдо", "дебит", "кредит", "началн", "крайн", "сума"))
+    ]
+    # Microinvest 2-row Trial Balance header: Row N-1 has 'Начални салда' | 'Обороти' | 'Крайни салда'
+    # Prefer ONLY the 'Обороти' (Debit + Credit) pair so dormant accounts with only opening balance are marked inactive!
+    if header_row_idx > 0 and len(turnover_cols) >= 4:
+        prev_cells = [str(h or "").strip().lower() for h in rows_matrix[header_row_idx - 1]]
+        oborot_idx = next((i for i, h in enumerate(prev_cells) if "оборот" in h), None)
+        if oborot_idx is not None and oborot_idx + 1 < len(header_cells):
+            turnover_cols = [oborot_idx, oborot_idx + 1]
+    is_trial_balance = len(turnover_cols) >= 2
+
+    def _row_has_turnover(row_vals):
+        if not is_trial_balance:
+            return None
+        for ci in turnover_cols:
+            if ci < len(row_vals):
+                v = row_vals[ci]
+                if isinstance(v, (int, float)) and abs(float(v)) >= 0.005:
+                    return True
+                if isinstance(v, str):
+                    s = v.strip().replace(" ", "").replace(",", ".")
+                    try:
+                        if s and abs(float(s)) >= 0.005:
+                            return True
+                    except ValueError:
+                        pass
+        return False
+
     for row in rows_matrix[header_row_idx + 1:]:
         if not row or col_code >= len(row):
             continue
@@ -1001,12 +1033,16 @@ async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)
         acc_name = str(row[col_name] or "").strip() if col_name < len(row) else ""
         curr = str(row[col_curr] or "").strip() if (col_curr is not None and col_curr < len(row)) else ""
         cat = str(row[col_cat] or "").strip() if (col_cat is not None and col_cat < len(row)) else ""
-        accounts.append({
+        acc_obj = {
             "code": raw_code,
             "name": acc_name,
             "currency": curr,
-            "category": cat
-        })
+            "category": cat,
+        }
+        has_turn = _row_has_turnover(row)
+        if has_turn is not None:
+            acc_obj["has_turnover"] = has_turn
+        accounts.append(acc_obj)
 
     if not accounts:
         raise HTTPException(status_code=400, detail="Не бяха открити валидни счетоводни сметки във файла.")
@@ -1021,12 +1057,35 @@ async def import_chart_of_accounts(company_id: int, file: UploadFile = File(...)
     conn.commit()
     conn.close()
 
+    active_count = sum(1 for a in accounts if a.get("has_turnover") is True)
+    auto_detected = {}
+    try:
+        import engine as _eng
+        auto_detected = _eng.infer_accounts_from_coa(accounts)
+    except Exception:
+        pass
+
+    summary_parts = []
+    if is_trial_balance:
+        summary_parts.append(f"{active_count} активни с оборот от общо {len(accounts)} сметки")
+    else:
+        summary_parts.append(f"{len(accounts)} сметки")
+    det_labels = []
+    for k, lbl in (("cash_account", "Каса"), ("bank_account", "Банка"), ("vat_purchase", "ДДС пок."), ("stock", "Стоки")):
+        if auto_detected.get(k):
+            det_labels.append(f"{lbl}: {auto_detected[k]}")
+    if det_labels:
+        summary_parts.append("Разпознати — " + ", ".join(det_labels))
+
     return {
         "success": True,
         "count": len(accounts),
+        "active_count": active_count if is_trial_balance else len(accounts),
+        "is_trial_balance": is_trial_balance,
+        "auto_detected": auto_detected,
         "filename": file.filename,
         "accounts": accounts,
-        "message": f"Сметкопланът е качен успешно! Заредени са {len(accounts)} сметки от „{file.filename}“."
+        "message": f"Успешно зареден файл „{file.filename}“ ({'; '.join(summary_parts)})."
     }
 
 @app.put("/api/companies/{company_id}")

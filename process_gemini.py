@@ -355,6 +355,10 @@ def process_package_dir(pkg_dir: str, api_key: str, model: str, server: str):
     memory = engine.load_company_memory(str(manifest["uic"]))
     coa_path = os.path.join(pkg_dir, "smetkoplan.json")
     coa = json.load(open(coa_path, "r", encoding="utf-8")) if os.path.exists(coa_path) else None
+    if coa and not memory.get("expense_rules_by_location"):
+        memory = engine.auto_bootstrap_memory_from_coa(str(manifest["uic"]), manifest["company_name"], coa)
+        if memory.get("inferred_accounts"):
+            print(f"  [AUTO-COA] Създаден автоматичен счетоводен профил от ОВ/Сметкоплан: {memory['inferred_accounts']}")
 
     docs_meta = manifest.get("documents") or []
     grouped_rows = {}  # (period, file_type) -> list of rows

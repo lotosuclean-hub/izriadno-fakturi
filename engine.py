@@ -1108,6 +1108,127 @@ def load_company_memory(uic: str) -> dict:
         return json.load(f)
 
 
+def infer_accounts_from_coa(coa: list) -> dict:
+    """
+    Разпознава автоматично ключовите работни сметки на фирмата от качения
+    Сметкоплан или Оборотна ведомост (`smetkoplan.json`).
+    Винаги предпочита аналитичните сметки с реален оборот (`has_turnover=True`),
+    за да игнорира старите/нулеви сметки в Microinvest.
+    """
+    if not coa:
+        return {}
+    items = [a for a in coa if isinstance(a, dict) and a.get("code")]
+    codes_all = {str(a["code"]).strip() for a in items}
+
+    def _is_leaf(code: str) -> bool:
+        prefix = code + "/"
+        return not any(c.startswith(prefix) for c in codes_all)
+
+    def _pick(prefixes, name_keywords=None, exclude_keywords=None):
+        cands = []
+        for a in items:
+            code = str(a["code"]).strip()
+            name_l = str(a.get("name") or "").lower()
+            if not any(code == p or code.startswith(p + "/") for p in prefixes):
+                continue
+            if exclude_keywords and any(ek in name_l for ek in exclude_keywords):
+                continue
+            has_t = a.get("has_turnover")
+            kw_match = bool(name_keywords and any(kw in name_l for kw in name_keywords))
+            leaf = _is_leaf(code)
+            # Score: active turnover > leaf analytical > keyword match > deeper code
+            score = (
+                (100 if has_t is True else (0 if has_t is False else 50))
+                + (30 if leaf else 0)
+                + (15 if kw_match else 0)
+                + min(code.count("/"), 3) * 3
+            )
+            cands.append((score, code, a.get("name") or ""))
+        if not cands:
+            return None
+        cands.sort(key=lambda x: (-x[0], x[1]))
+        return cands[0][1]
+
+    inferred = {
+        "cash_account": _pick(["509", "501"], name_keywords=["каса", "евро", "eur", "брой"]),
+        "bank_account": _pick(["503"], name_keywords=["разплащателн", "банка", "евро", "eur", "дск", "обб", "уникредит"]),
+        "vat_purchase": _pick(["453/1", "4531"], name_keywords=["покупк"]),
+        "vat_sale": _pick(["453/2", "4532"], name_keywords=["продажб"]),
+        "vat_payable": _pick(["453/9", "4539"], name_keywords=["внасяне"]),
+        "stock": _pick(["304"], name_keywords=["стоки"]),
+        "revenue": _pick(["702", "703"], name_keywords=["продажб", "стоки", "услуг"]),
+        "services": _pick(["602"], name_keywords=["външн", "услуг"]),
+        "materials": _pick(["601"], name_keywords=["материал", "енерг", "горив"]),
+        "bank_fees": _pick(["629"], name_keywords=["такс", "банков", "финансов"]),
+        "dod": _pick(["454"], name_keywords=["доход", "дод", "зддфл"]),
+        "doo": _pick(["455/1", "4551"], name_keywords=["доо", "обществен"]),
+        "zo": _pick(["455/2", "4552"], name_keywords=["здравно", "зо"]),
+        "dzpo": _pick(["455/3", "4553"], name_keywords=["дзпо", "пенсион"]),
+        "corp_tax": _pick(["452"], name_keywords=["печалб", "корпоратив"]),
+        "salaries": _pick(["421"], name_keywords=["персонал", "заплат"]),
+    }
+    return {k: v for k, v in inferred.items() if v}
+
+
+def auto_bootstrap_memory_from_coa(uic: str, company_name: str, coa: list, force: bool = False) -> dict:
+    """
+    Ако фирмата е НОВА и все още няма `config/memory_<ЕИК>.json`, автоматично създава
+    стартов профил по активните сметки от качената Оборотна ведомост / Сметкоплан.
+    Никога не презаписва вече настроен `memory_<ЕИК>.json` (освен при `force=True`).
+    """
+    uic_clean = re.sub(r"\D", "", str(uic or ""))
+    if not uic_clean:
+        return {"uic": str(uic), "suppliers": {}, "clients": {}}
+    cfg_dir = os.path.join(BASE_DIR, "config")
+    os.makedirs(cfg_dir, exist_ok=True)
+    path = os.path.join(cfg_dir, f"memory_{uic_clean}.json")
+    if os.path.exists(path) and not force:
+        return load_company_memory(uic_clean)
+
+    inferred = infer_accounts_from_coa(coa)
+    if not inferred:
+        return {"uic": uic_clean, "suppliers": {}, "clients": {}}
+
+    active_codes = [a["code"] for a in coa if isinstance(a, dict) and a.get("has_turnover") is True]
+    cash_acc = inferred.get("cash_account", "501")
+    memory = {
+        "company_name": company_name,
+        "uic": uic_clean,
+        "auto_bootstrapped_from_coa": True,
+        "auto_bootstrapped_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "inferred_accounts": inferred,
+        "active_accounts_count": len(active_codes) if active_codes else len(coa),
+        "expense_rules_by_location": {
+            "O1": {
+                "stock": {"account": inferred.get("stock", "304/1/1")},
+                "services": {"account": inferred.get("services", "602/1")},
+                "materials": {"account": inferred.get("materials", "601/1")},
+                "vat_purchase": inferred.get("vat_purchase", "453/1"),
+                "vat_sale": inferred.get("vat_sale", "453/2"),
+                "cash_account": {"account": cash_acc},
+            }
+        },
+        "bank_rules": {
+            "bank_account": inferred.get("bank_account", "503/1"),
+            "bank_fees": inferred.get("bank_fees", "629"),
+            "vat_payable": inferred.get("vat_payable", "453/9"),
+            "dod": inferred.get("dod", "454"),
+            "doo": inferred.get("doo", "455/1"),
+            "zo": inferred.get("zo", "455/2"),
+            "dzpo": inferred.get("dzpo", "455/3"),
+            "corp_tax": inferred.get("corp_tax", "452"),
+            "salaries": inferred.get("salaries", "421"),
+        },
+        "suppliers": {},
+        "clients": {},
+    }
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(memory, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, path)
+    return memory
+
+
 def resolve_partner_accounting(
     memory: dict,
     partner_name: str,
