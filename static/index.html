@@ -217,6 +217,11 @@
       color: #0f172a !important;
       border-color: #cbd5e1 !important;
     }
+    /* Accountant Home Hero Illustration: seamless transparent light/dark swap */
+    .acc-hero-light { display: none; }
+    .acc-hero-dark { display: block; }
+    html.light-theme .acc-hero-light { display: block; }
+    html.light-theme .acc-hero-dark { display: none; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-full font-sans antialiased p-3 md:p-6 flex flex-col justify-between">
@@ -586,12 +591,13 @@
           </div>
         </aside>
 
-        <!-- RIGHT WELCOME ILLUSTRATION PANEL -->
-        <div class="flex-1 min-w-0 bg-slate-900/80 border border-slate-800 rounded-2xl p-6 md:p-8 shadow-xl flex flex-col items-center justify-center text-center gap-5">
-          <div class="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-700/70 shadow-2xl bg-slate-950/60">
-            <img src="/static/accountant_cartoon.jpg?v=2" alt="Изрядно счетоводство" class="w-full h-auto object-cover block" loading="lazy" />
+        <!-- RIGHT WELCOME ILLUSTRATION PANEL (no inner card — seamless directly on the main card) -->
+        <div class="flex-1 min-w-0 bg-slate-900/80 border border-slate-800 rounded-2xl p-5 md:p-8 shadow-xl flex flex-col items-center justify-center text-center gap-6">
+          <div class="w-full max-w-3xl px-2 flex items-center justify-center">
+            <img src="/static/accountant_hero_light.png?v=1" alt="Изрядно счетоводство" class="acc-hero-light w-full max-h-[340px] object-contain select-none pointer-events-none" />
+            <img src="/static/accountant_hero_dark.png?v=1" alt="Изрядно счетоводство" class="acc-hero-dark w-full max-h-[340px] object-contain select-none pointer-events-none" />
           </div>
-          <div class="max-w-md space-y-1.5">
+          <div class="max-w-lg space-y-1.5">
             <h2 class="text-lg md:text-xl font-extrabold text-white">Спокойно счетоводство без хартиен хаос ✨</h2>
             <p class="text-xs md:text-sm text-slate-400">
               Изберете фирма от списъка вляво, за да отворите нейните фактури, дигитален архив, сверка и готови файлове за Microinvest.
