@@ -2475,16 +2475,24 @@ def accountant_local_sync_manifest(user: dict = Depends(require_user)):
                 "url": f"/api/documents/{d['id']}/view",
             })
 
-        # 2. Ready Microinvest export files
+        # 2. Ready Microinvest export files — keep ONLY the latest version per (location, year, month, file_type)
+        #    (plus any distinct 'Dopulnitelna' late-invoice files) so old overwritten drafts never clutter the folder!
         c.execute("""
-            SELECT e.id, e.filename, b.location_id, b.year, b.month
+            SELECT e.id, e.file_type, e.filename, b.location_id, b.year, b.month
             FROM export_files e
             JOIN batches b ON e.batch_id = b.id
             WHERE b.company_id = ?
-            ORDER BY e.id ASC
+            ORDER BY e.id DESC
         """, (cid,))
+        seen_export_slots = set()
         for e in c.fetchall():
             fname = _safe_basename(e["filename"], f"export_{e['id']}.xls")
+            is_supp = "dopulnitelna" in fname.lower()
+            slot = (e["location_id"], int(e["year"]), int(e["month"]), (e["file_type"] or "other").lower())
+            if not is_supp:
+                if slot in seen_export_slots:
+                    continue
+                seen_export_slots.add(slot)
             files.append({
                 "kind": "export",
                 "id": e["id"],
