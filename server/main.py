@@ -299,6 +299,54 @@ def register(req: RegisterRequest):
         "message": "Заявката за регистрация е получена успешно! Ще се свържем с Вас на посочения телефон/имейл за потвърждение и активиране на профила."
     }
 
+class ForgotPasswordRequest(BaseModel):
+    identifier: str
+
+@app.post("/api/auth/forgot-password")
+def forgot_password(req: ForgotPasswordRequest, request: Request):
+    """Изпраща Telegram известие до администратора, когато счетоводител си забрави паролата."""
+    ip = (request.client.host if request.client else "unknown")
+    check_rate_limit(
+        f"forgot:{ip}",
+        max_attempts=5,
+        window_seconds=600,
+        detail_msg="Твърде много заявки за забравена парола. Моля, изчакайте 10 минути.",
+    )
+    ident = (req.identifier or "").strip()
+    if len(ident) < 3:
+        raise HTTPException(status_code=400, detail="Моля, въведете потребителско име, имейл или телефон.")
+
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT id, username, full_name, firm_name, phone, email
+        FROM users
+        WHERE role = 'accountant'
+          AND (LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?) OR COALESCE(phone, '') = ?)
+        LIMIT 1
+    """, (ident, ident, ident))
+    u = c.fetchone()
+    conn.close()
+
+    if u:
+        notify_admin_telegram(
+            "🔑 Заявка за ЗАБРАВЕНА ПАРОЛА в СалдоПро!\n"
+            f"👤 Потребител: {u['full_name']} (@{u['username']})\n"
+            f"🏢 Кантора: {u['firm_name'] or '—'}\n"
+            f"📞 Тел: {u['phone'] or '—'} | ✉️ {u['email'] or '—'}\n"
+            "👉 Влез в Админ панела и натисни 🔑 Нова парола."
+        )
+    else:
+        notify_admin_telegram(
+            f"🔑 Заявка за забравена парола с въведено: „{ident[:60]}“ (не е намерен точен акаунт)."
+        )
+
+    # Neutral message so attackers cannot enumerate existing usernames
+    return {
+        "success": True,
+        "message": "Заявката е изпратена към администратора! Ще се свържем с Вас с временна парола за вход."
+    }
+
 @app.get("/api/auth/me")
 def auth_me(request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
@@ -508,6 +556,45 @@ def admin_delete_registration(target_user_id: int, user: dict = Depends(require_
     conn.commit()
     conn.close()
     return {"success": True, "message": f"Записът на {u['full_name']} ({u['username']}) беше изтрит окончателно."}
+
+class AdminResetPasswordRequest(BaseModel):
+    new_password: Optional[str] = None
+
+@app.post("/api/admin/registrations/{target_user_id}/reset-password")
+def admin_reset_accountant_password(
+    target_user_id: int,
+    req: Optional[AdminResetPasswordRequest] = None,
+    user: dict = Depends(require_admin),
+):
+    """Задава нова временна парола за счетоводител, който си е забравил паролата."""
+    import secrets, string
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, username, full_name FROM users WHERE id = ? AND role = 'accountant'", (target_user_id,))
+    u = c.fetchone()
+    if not u:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Потребителят не е намерен.")
+
+    custom = (req.new_password or "").strip() if req else ""
+    if custom:
+        if len(custom) < 6:
+            conn.close()
+            raise HTTPException(status_code=400, detail="Новата парола трябва да е поне 6 символа.")
+        temp_pwd = custom
+    else:
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
+        temp_pwd = "Sp" + "".join(secrets.choice(alphabet) for _ in range(6))
+
+    c.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(temp_pwd), target_user_id))
+    conn.commit()
+    conn.close()
+    return {
+        "success": True,
+        "username": u["username"],
+        "temp_password": temp_pwd,
+        "message": f"Зададена е нова парола за {u['full_name']} (@{u['username']}): {temp_pwd}",
+    }
 
 class BillingRateUpdateRequest(BaseModel):
     price_per_invoice: float

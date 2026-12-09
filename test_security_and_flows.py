@@ -635,6 +635,20 @@ def run_all_tests():
           comp_a_sync is not None and any(f["subfolder"] == "Microinvest" and "inline=true" in f["url"] for f in comp_a_sync.get("files", [])),
           f"comp_a_sync={comp_a_sync}")
 
+    # ------------------------------------------------------------------
+    # 12. FORGOT PASSWORD & ADMIN PASSWORD RESET + RBAC
+    # ------------------------------------------------------------------
+    print("\n[12] Забравена парола и нулиране от Админ + RBAC")
+    r_fp = c_anon.post("/api/auth/forgot-password", json={"identifier": "acc_a"})
+    check("Анонимен /api/auth/forgot-password -> 200", r_fp.status_code == 200, r_fp.text)
+    _chk403("Счетоводител Б -> reset-password на А -> 403", c_b.post(f"/api/admin/registrations/{acc_a_id}/reset-password", json={}))
+    r_rst = c_admin.post(f"/api/admin/registrations/{acc_a_id}/reset-password", json={})
+    check("Админ генерира временна парола за Счетоводител А -> 200", r_rst.status_code == 200 and len(r_rst.json().get("temp_password", "")) >= 6, r_rst.text)
+    new_tmp_pwd = r_rst.json().get("temp_password", "")
+    c_a_test = make_client()
+    check("Старата парола на А вече не работи -> 401", c_a_test.post("/api/auth/login", json={"username": "acc_a", "password": "PassA123!"}).status_code == 401)
+    check("Новата временна парола на А влиза успешно -> 200", c_a_test.post("/api/auth/login", json={"username": "acc_a", "password": new_tmp_pwd}).status_code == 200)
+
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")
     print("=" * 72)

@@ -1766,7 +1766,10 @@
           <input type="text" id="login-username" placeholder="Потребителско име" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500 font-medium" />
         </div>
         <div>
-          <label class="block text-slate-300 font-medium mb-1">Парола:</label>
+          <label class="flex items-center justify-between text-slate-300 font-medium mb-1">
+            <span>Парола:</span>
+            <button type="button" onclick="requestForgotPassword()" class="text-[11px] text-indigo-400 hover:text-indigo-300 underline font-normal">Забравена парола?</button>
+          </label>
           <input type="password" id="login-password" placeholder="••••••••" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-indigo-500" />
         </div>
 
@@ -2553,7 +2556,7 @@
                      <button onclick="approveRegistration(${r.id})" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-200 text-[11px] font-semibold">✅ Одобри все пак</button>
                      <button onclick="deleteRegistration(${r.id})" class="px-2.5 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-[11px] font-semibold transition-all active:scale-95" title="Изтрий окончателно">🗑️ Изтрий</button>
                    </div>`
-                : '');
+                : `<button onclick="adminResetAccountantPassword(${r.id}, '${escapeHtmlAttr(r.username)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white border border-slate-700 text-[11px] font-semibold transition-all active:scale-95 shrink-0" title="Задай временна парола">🔑 Нова парола</button>`);
           return `
             <div class="p-3 rounded-xl bg-slate-950/75 border ${isPending ? 'border-amber-500/45' : 'border-slate-800'} flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="min-w-0 space-y-0.5">
@@ -2604,6 +2607,47 @@
           loadAdminRegistrations();
         } else {
           alert('❌ ' + (data.detail || 'Грешка при отхвърляне'));
+        }
+      } catch (e) {
+        alert('Грешка: ' + e.message);
+      }
+    }
+
+    async function requestForgotPassword() {
+      const prefill = (document.getElementById('login-username')?.value || '').trim();
+      const ident = prompt('Въведете вашето потребителско име, имейл или телефон, за да уведомим администратора:', prefill);
+      if (!ident || !ident.trim()) return;
+      try {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: ident.trim() })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          alert('✅ ' + data.message);
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при изпращане на заявката'));
+        }
+      } catch (e) {
+        alert('Грешка при връзка със сървъра: ' + e.message);
+      }
+    }
+
+    async function adminResetAccountantPassword(userId, username) {
+      if (!confirm(`Да генерирам ли нова временна парола за @${username}?`)) return;
+      try {
+        const res = await fetch(`/api/admin/registrations/${userId}/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          try { await navigator.clipboard.writeText(data.temp_password); } catch (e) {}
+          alert(`✅ Нова временна парола за @${data.username}:\n\n${data.temp_password}\n\n(Копирана е в клипборда — пратете я на счетоводителя, а той може да я смени от ⚙️ Профил.)`);
+        } else {
+          alert('❌ ' + (data.detail || 'Грешка при смяна на паролата'));
         }
       } catch (e) {
         alert('Грешка: ' + e.message);
