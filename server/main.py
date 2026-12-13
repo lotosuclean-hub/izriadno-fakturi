@@ -1038,6 +1038,7 @@ def get_company_archive(
                d.detected_partner, d.detected_invoice_num, d.detected_date, d.detected_amount,
                d.uploaded_at, d.archived_at,
                COALESCE(d.doc_category, 'purchase') as doc_category,
+               d.accounting_period,
                b.year, b.month,
                l.name as location_name, l.code as location_code
         FROM documents d
@@ -1056,7 +1057,11 @@ def get_company_archive(
     rows = []
     for raw in c.fetchall():
         r = dict(raw)
-        eff_y, eff_m = _resolve_doc_year_month(r.get("detected_date"), r["year"], r["month"])
+        acc_p = (r.get("accounting_period") or "").strip()
+        if len(acc_p) == 7 and acc_p[4] == "-" and acc_p[:4].isdigit() and acc_p[5:7].isdigit():
+            eff_y, eff_m = int(acc_p[:4]), int(acc_p[5:7])
+        else:
+            eff_y, eff_m = _resolve_doc_year_month(r.get("detected_date"), r["year"], r["month"])
         r["batch_year"] = r["year"]
         r["batch_month"] = r["month"]
         r["year"] = eff_y
