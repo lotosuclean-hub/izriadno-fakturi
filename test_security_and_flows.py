@@ -649,6 +649,12 @@ def run_all_tests():
     check("Старата парола на А вече не работи -> 401", c_a_test.post("/api/auth/login", json={"username": "acc_a", "password": "PassA123!"}).status_code == 401)
     check("Новата временна парола на А влиза успешно -> 200", c_a_test.post("/api/auth/login", json={"username": "acc_a", "password": new_tmp_pwd}).status_code == 200)
 
+    # Tiered package billing formula verification (0->0€, 1..100->30€, 125->37.50€)
+    check("Пакетно таксуване: 0 ф-ри = 0.00 €", app_main._calc_company_month_fee(0, 30.0, 100, 0.30) == 0.0)
+    check("Пакетно таксуване: 45 ф-ри = 30.00 €", app_main._calc_company_month_fee(45, 30.0, 100, 0.30) == 30.0)
+    check("Пакетно таксуване: 100 ф-ри = 30.00 €", app_main._calc_company_month_fee(100, 30.0, 100, 0.30) == 30.0)
+    check("Пакетно таксуване: 125 ф-ри = 37.50 €", app_main._calc_company_month_fee(125, 30.0, 100, 0.30) == 37.50)
+
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")
     print("=" * 72)

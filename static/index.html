@@ -1149,10 +1149,15 @@
               <select id="admin-billing-period" onchange="loadAdminBilling()" class="bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-1.5 outline-none font-mono">
                 <option value="">Всички месеци</option>
               </select>
-              <div class="flex items-center gap-1.5 bg-slate-950 border border-emerald-500/40 rounded-xl px-2.5 py-1">
-                <span class="text-[11px] text-slate-400">Цена/ф-ра:</span>
-                <input type="number" step="0.01" min="0" id="admin-billing-rate-input" value="0.50" class="w-16 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-emerald-300 text-center outline-none" />
-                <span class="text-xs font-bold text-emerald-400">€</span>
+              <div class="flex flex-wrap items-center gap-1.5 bg-slate-950 border border-emerald-500/40 rounded-xl px-2.5 py-1">
+                <span class="text-[11px] text-slate-400">Пакет:</span>
+                <input type="number" step="1" min="0" id="admin-billing-base-input" value="30.00" class="w-16 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-emerald-300 text-center outline-none" title="Фиксирана месечна такса на фирма (при 1..100 фактури)" />
+                <span class="text-[11px] font-bold text-emerald-400">€</span>
+                <span class="text-[11px] text-slate-400 ml-1">до</span>
+                <input type="number" step="1" min="0" id="admin-billing-limit-input" value="100" class="w-14 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-cyan-300 text-center outline-none" title="Брой включени фактури в пакета" />
+                <span class="text-[11px] text-slate-400">бр. | Над:</span>
+                <input type="number" step="0.01" min="0" id="admin-billing-rate-input" value="0.30" class="w-14 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-amber-300 text-center outline-none" title="Цена за всяка фактура над лимита" />
+                <span class="text-[11px] font-bold text-amber-400">€</span>
                 <button onclick="saveAdminBillingRate()" class="ml-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-all active:scale-95">
                   💾 Запази
                 </button>
@@ -2901,8 +2906,16 @@
         adminBillingCache = data;
 
         const rateInput = document.getElementById('admin-billing-rate-input');
+        const baseInput = document.getElementById('admin-billing-base-input');
+        const limitInput = document.getElementById('admin-billing-limit-input');
         if (rateInput && data.price_per_invoice != null) {
           rateInput.value = Number(data.price_per_invoice).toFixed(2);
+        }
+        if (baseInput && data.base_fee_per_company != null) {
+          baseInput.value = Number(data.base_fee_per_company).toFixed(2);
+        }
+        if (limitInput && data.included_invoices != null) {
+          limitInput.value = String(parseInt(data.included_invoices, 10));
         }
 
         if (Array.isArray(data.available_periods)) {
@@ -2943,14 +2956,16 @@
       if (!acc) return;
       const detSel = document.getElementById('admin-detail-period');
       const perLabel = detSel && detSel.value ? detSel.options[detSel.selectedIndex].text : 'Всички месеци';
-      const rate = Number(adminBillingCache.price_per_invoice || 0).toFixed(2);
+      const rate = Number(adminBillingCache.price_per_invoice ?? 0.30).toFixed(2);
+      const baseFee = Number(adminBillingCache.base_fee_per_company ?? 30.00).toFixed(2);
+      const incLim = parseInt(adminBillingCache.included_invoices ?? 100, 10);
       const lines = [
         `💰 ОТЧЕТ ЗА ${acc.accountant_name.toUpperCase()} (${perLabel})`,
-        `Тарифа: ${rate} € / фактура | Общо: ${acc.total_invoices} бр. | ДЪЛЖИМО: ${Number(acc.total_due || 0).toFixed(2)} €`,
+        `Тарифа: ${baseFee} € до ${incLim} ф-ри + ${rate} €/бр. над ${incLim} | Общо: ${acc.total_invoices} бр. | ДЪЛЖИМО: ${Number(acc.total_due || 0).toFixed(2)} €`,
         '----------------------------------------'
       ];
       for (const c of (acc.companies || [])) {
-        lines.push(`• ${c.company_name} (ЕИК ${c.uic}): ${c.invoice_count} бр. × ${rate} € = ${Number(c.amount_due || 0).toFixed(2)} €`);
+        lines.push(`• ${c.company_name} (ЕИК ${c.uic}): ${c.invoice_count} бр. -> ${Number(c.amount_due || 0).toFixed(2)} €`);
       }
       navigator.clipboard.writeText(lines.join('\n')).then(() => {
         alert('✅ Отчетът за счетоводителя е копиран!');
@@ -2961,17 +2976,25 @@
 
     async function saveAdminBillingRate() {
       const inp = document.getElementById('admin-billing-rate-input');
+      const baseInp = document.getElementById('admin-billing-base-input');
+      const limInp = document.getElementById('admin-billing-limit-input');
       if (!inp) return;
       const val = parseFloat(inp.value);
-      if (isNaN(val) || val < 0) {
-        alert('Моля, въведете валидна цена (напр. 0.50).');
+      const baseVal = baseInp ? parseFloat(baseInp.value) : 30.0;
+      const limVal = limInp ? parseInt(limInp.value, 10) : 100;
+      if (isNaN(val) || val < 0 || isNaN(baseVal) || baseVal < 0 || isNaN(limVal) || limVal < 0) {
+        alert('Моля, въведете валидни стойности за тарифата.');
         return;
       }
       try {
         const res = await fetch('/api/admin/billing/rate', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ price_per_invoice: val })
+          body: JSON.stringify({
+            price_per_invoice: val,
+            base_fee_per_company: baseVal,
+            included_invoices: limVal
+          })
         });
         const data = await res.json();
         if (res.ok && data.success) {

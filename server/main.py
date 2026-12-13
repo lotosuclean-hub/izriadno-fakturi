@@ -598,22 +598,58 @@ def admin_reset_accountant_password(
 
 class BillingRateUpdateRequest(BaseModel):
     price_per_invoice: float
+    base_fee_per_company: Optional[float] = None
+    included_invoices: Optional[int] = None
+
+def _upsert_app_setting(c, key: str, val: str):
+    c.execute("SELECT setting_key FROM app_settings WHERE setting_key = ?", (key,))
+    if c.fetchone():
+        c.execute("UPDATE app_settings SET setting_value = ? WHERE setting_key = ?", (val, key))
+    else:
+        c.execute("INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)", (key, val))
+
+def _calc_company_month_fee(inv_count: int, base_fee: float, included_limit: int, extra_price: float) -> float:
+    """
+    Пакетно таксуване на фирма за 1 месец:
+      - 0 фактури -> 0.00 € (неактивна фирма не се таксува)
+      - 1..included_limit (напр. 100) -> base_fee (30.00 €)
+      - над included_limit -> base_fee + (inv_count - included_limit) * extra_price (0.30 €)
+    """
+    if inv_count <= 0:
+        return 0.0
+    if inv_count <= included_limit:
+        return round(base_fee, 2)
+    return round(base_fee + (inv_count - included_limit) * extra_price, 2)
 
 @app.put("/api/admin/billing/rate")
 def admin_update_billing_rate(req: BillingRateUpdateRequest, user: dict = Depends(require_admin)):
     if req.price_per_invoice < 0 or req.price_per_invoice > 1000:
-        raise HTTPException(status_code=400, detail="Невалидна цена за обработка.")
+        raise HTTPException(status_code=400, detail="Невалидна цена за допълнителна фактура.")
+    base_fee = 30.0 if req.base_fee_per_company is None else float(req.base_fee_per_company)
+    inc_limit = 100 if req.included_invoices is None else int(req.included_invoices)
+    if base_fee < 0 or base_fee > 10000:
+        raise HTTPException(status_code=400, detail="Невалидна базова такса на фирма.")
+    if inc_limit < 0 or inc_limit > 100000:
+        raise HTTPException(status_code=400, detail="Невалиден брой включени фактури.")
+
     rate_str = f"{req.price_per_invoice:.2f}"
+    base_str = f"{base_fee:.2f}"
+    inc_str = str(inc_limit)
+
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT setting_key FROM app_settings WHERE setting_key = 'price_per_invoice'")
-    if c.fetchone():
-        c.execute("UPDATE app_settings SET setting_value = ? WHERE setting_key = 'price_per_invoice'", (rate_str,))
-    else:
-        c.execute("INSERT INTO app_settings (setting_key, setting_value) VALUES ('price_per_invoice', ?)", (rate_str,))
+    _upsert_app_setting(c, "price_per_invoice", rate_str)
+    _upsert_app_setting(c, "base_fee_per_company", base_str)
+    _upsert_app_setting(c, "included_invoices", inc_str)
     conn.commit()
     conn.close()
-    return {"success": True, "price_per_invoice": float(rate_str), "message": f"Цената за 1 обработена фактура е обновена на {rate_str} €!"}
+    return {
+        "success": True,
+        "price_per_invoice": float(rate_str),
+        "base_fee_per_company": float(base_str),
+        "included_invoices": inc_limit,
+        "message": f"Тарифата е обновена: {base_str} € до {inc_limit} ф-ри + {rate_str} €/бр. над {inc_limit}!",
+    }
 
 @app.get("/api/admin/billing")
 def admin_get_billing_report(
@@ -622,15 +658,24 @@ def admin_get_billing_report(
     user: dict = Depends(require_admin),
 ):
     """
-    Месечен брояч на обработените фактури по фирми и счетоводители + изчисление на дължимата сума към администратора.
+    Месечен брояч на обработените фактури по фирми и счетоводители + изчисление на дължимата сума
+    по пакетната тарифа (30.00 € до 100 ф-ри + 0.30 €/бр. над 100; 0 ф-ри = 0.00 €).
     """
     conn = get_connection()
     c = conn.cursor()
 
-    # 1. Read configured rate per processed invoice
-    c.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'price_per_invoice'")
-    row_rate = c.fetchone()
-    price_per_invoice = float(row_rate["setting_value"]) if row_rate else 0.50
+    # 1. Read configured tiered pricing settings (defaults: 30.00 € up to 100 invoices + 0.30 € per extra)
+    c.execute("SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('price_per_invoice', 'base_fee_per_company', 'included_invoices')")
+    settings_map = {r["setting_key"]: r["setting_value"] for r in c.fetchall()}
+    # Migrate legacy default 0.50 -> 0.30 when base_fee_per_company was not yet configured
+    if "base_fee_per_company" not in settings_map:
+        base_fee = 30.00
+        included_invoices = 100
+        price_per_invoice = 0.30
+    else:
+        base_fee = float(settings_map.get("base_fee_per_company", "30.00"))
+        included_invoices = int(float(settings_map.get("included_invoices", "100")))
+        price_per_invoice = float(settings_map.get("price_per_invoice", "0.30"))
 
     # 2. Available periods across batches/documents/packages
     c.execute("""
@@ -660,9 +705,10 @@ def admin_get_billing_report(
     """)
     companies = [dict(r) for r in c.fetchall()]
 
-    # 4. Count unique archived (processed) invoices per company for the selected period
+    # 4. Count unique archived (processed) invoices per (company_id, year, month) for accurate monthly package fees
     doc_q = """
-        SELECT d.id, d.company_id, d.location_id, d.detected_partner, d.detected_invoice_num
+        SELECT d.id, d.company_id, d.location_id, d.detected_partner, d.detected_invoice_num,
+               b.year as batch_year, b.month as batch_month
         FROM documents d
         JOIN batches b ON d.batch_id = b.id
         WHERE COALESCE(d.is_archived, 0) = 1
@@ -677,17 +723,18 @@ def admin_get_billing_report(
     c.execute(doc_q, doc_params)
     archived_rows = [dict(r) for r in c.fetchall()]
 
-    unique_by_comp = {}
+    unique_by_comp_month = {}  # cid -> {(y, m): set(keys)}
     for r in archived_rows:
         cid = r["company_id"]
+        ym = (int(r["batch_year"]), int(r["batch_month"]))
         partner = (r.get("detected_partner") or "").strip().upper()
         inv_num = (r.get("detected_invoice_num") or "").strip().upper()
         key = (r["location_id"], partner, inv_num) if inv_num else ("doc", r["id"])
-        unique_by_comp.setdefault(cid, set()).add(key)
+        unique_by_comp_month.setdefault(cid, {}).setdefault(ym, set()).add(key)
 
     # 5. Fallback for older completed packages created before Digital Archive existed
     pkg_q = """
-        SELECT company_id, COALESCE(SUM(doc_count), 0) as completed_docs
+        SELECT company_id, year, month, COALESCE(SUM(doc_count), 0) as completed_docs
         FROM packages
         WHERE status = 'completed'
     """
@@ -698,9 +745,11 @@ def admin_get_billing_report(
     if month:
         pkg_q += " AND month = ?"
         pkg_params.append(month)
-    pkg_q += " GROUP BY company_id"
+    pkg_q += " GROUP BY company_id, year, month"
     c.execute(pkg_q, pkg_params)
-    completed_pkg_docs = {r["company_id"]: int(r["completed_docs"] or 0) for r in c.fetchall()}
+    completed_pkg_by_comp_month = {}
+    for r in c.fetchall():
+        completed_pkg_by_comp_month.setdefault(r["company_id"], {})[(int(r["year"]), int(r["month"]))] = int(r["completed_docs"] or 0)
     conn.close()
 
     # 6. Group by Accountant -> Companies
@@ -720,9 +769,17 @@ def admin_get_billing_report(
 
     for comp in companies:
         cid = comp["id"]
-        arc_cnt = len(unique_by_comp.get(cid, set()))
-        inv_count = arc_cnt if arc_cnt > 0 else completed_pkg_docs.get(cid, 0)
-        amount_due = round(inv_count * price_per_invoice, 2)
+        arc_months = unique_by_comp_month.get(cid, {})
+        pkg_months = completed_pkg_by_comp_month.get(cid, {})
+        all_yms = set(arc_months.keys()) | set(pkg_months.keys())
+
+        inv_count = 0
+        amount_due = 0.0
+        for ym in sorted(all_yms):
+            m_arc = len(arc_months.get(ym, set()))
+            m_cnt = m_arc if m_arc > 0 else pkg_months.get(ym, 0)
+            inv_count += m_cnt
+            amount_due = round(amount_due + _calc_company_month_fee(m_cnt, base_fee, included_invoices, price_per_invoice), 2)
 
         acc_key = comp["accountant_user_id"] or 0
         if acc_key not in by_accountant:
@@ -757,6 +814,8 @@ def admin_get_billing_report(
         "year": year,
         "month": month,
         "price_per_invoice": price_per_invoice,
+        "base_fee_per_company": base_fee,
+        "included_invoices": included_invoices,
         "available_periods": available_periods,
         "grand_total_invoices": grand_total_invoices,
         "grand_total_due": grand_total_due,
