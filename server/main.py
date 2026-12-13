@@ -1057,11 +1057,7 @@ def get_company_archive(
     rows = []
     for raw in c.fetchall():
         r = dict(raw)
-        acc_p = (r.get("accounting_period") or "").strip()
-        if len(acc_p) == 7 and acc_p[4] == "-" and acc_p[:4].isdigit() and acc_p[5:7].isdigit():
-            eff_y, eff_m = int(acc_p[:4]), int(acc_p[5:7])
-        else:
-            eff_y, eff_m = _resolve_doc_year_month(r.get("detected_date"), r["year"], r["month"])
+        eff_y, eff_m = _resolve_doc_year_month(r.get("detected_date"), r["year"], r["month"])
         r["batch_year"] = r["year"]
         r["batch_month"] = r["month"]
         r["year"] = eff_y
