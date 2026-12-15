@@ -245,12 +245,18 @@ def generate_control_report(
     location_name: str = "",
     period: str = "",
     output_path: str = None,
+    known_partners: set = None,
+    cash_limit_eur: float = 5112.92,
 ) -> str:
     """
     Генерира Контролен протокол (за 5-секундна сверка от счетоводителя след импорт в Делта Pro).
+    Включва: обобщени суми, разбивка по счетоводни сметки, КИ/ДИ отделно, нови доставчици,
+    прехвърлени от предходен месец, ЗОБП контрол в брой + Топ 3, валидация, QR и банково засичане.
     """
     inv_only = [r for r in invoice_rows if str(r.get("Тип", "")).strip() in ("Ф-ра", "ДИ", "КИ")]
     rko_only = [r for r in invoice_rows if str(r.get("Тип", "")).strip() in ("РКО", "ПКО")]
+    ki_only = [r for r in inv_only if str(r.get("Тип", "")).strip() == "КИ" or _parse_amount(r.get("Сума*")) < 0]
+    di_only = [r for r in inv_only if str(r.get("Тип", "")).strip() == "ДИ"]
 
     total_sum = 0.0
     total_net = 0.0
@@ -258,30 +264,77 @@ def generate_control_report(
     cash_sum = 0.0
     bank_sum = 0.0
 
+    # 1. Разбивка по счетоводни сметки (дебитна сметка от "Сметки", напр. 3041%-401 -> 3041)
+    by_account = {}
+    # 2. Нови доставчици (ако е подаден known_partners set)
+    known_norm = {str(p).strip().upper() for p in (known_partners or set()) if p}
+    new_partners = {}
+    # 3. Прехвърлени от предходен месец (дата на документа != period YYYY-MM)
+    shifted_docs = []
+    # 4. ЗОБП контрол за плащания в брой и Топ 3 най-големи фактури
+    cash_warnings = []
+    ranked_invoices = []
+
     for r in inv_only:
         s = _parse_amount(r.get("Сума*"))
         total_sum += s
         if "_net" in r and "_vat" in r:
-            total_net += _parse_amount(r["_net"])
-            total_vat += _parse_amount(r["_vat"])
+            net_v = _parse_amount(r["_net"])
+            vat_v = _parse_amount(r["_vat"])
         else:
-            # Estimate 20% VAT breakdown if raw compound sum was given
             raw_s = str(r.get("Сума*", ""))
             if ";" in raw_s:
                 parts = [re.sub(r"\(.*?\)", "", p).strip() for p in raw_s.split(";")]
                 if len(parts) >= 2:
-                    total_net += _parse_amount(parts[0])
-                    total_vat += _parse_amount(parts[1])
+                    net_v = _parse_amount(parts[0])
+                    vat_v = _parse_amount(parts[1])
+                else:
+                    net_v = round(s / 1.20, 2)
+                    vat_v = round(s - net_v, 2)
             else:
-                est_net = round(s / 1.20, 2)
-                total_net += est_net
-                total_vat += round(s - est_net, 2)
+                net_v = round(s / 1.20, 2)
+                vat_v = round(s - net_v, 2)
+        total_net += net_v
+        total_vat += vat_v
 
         note_low = str(r.get("Забележка", "")).lower()
-        if r.get("_payment") == "cash" or "в брой" in note_low:
+        is_cash = (r.get("_payment") == "cash" or "в брой" in note_low)
+        if is_cash:
             cash_sum += s
         else:
             bank_sum += s
+
+        # Счетоводна сметка (извличаме дебитната част преди "-" или "%")
+        raw_acc = str(r.get("Сметки", "")).strip()
+        debit_acc = raw_acc.split("-")[0].replace("%", "").strip() if raw_acc else "Неуточнена"
+        acc_entry = by_account.setdefault(debit_acc, {"count": 0, "net": 0.0, "total": 0.0})
+        acc_entry["count"] += 1
+        acc_entry["net"] += net_v
+        acc_entry["total"] += s
+
+        partner_name = str(r.get("Партньор", "")).strip() or "Неизвестен"
+        doc_num = str(r.get("Документ", "")).strip() or "-"
+        doc_date = str(r.get("Дата на документа") or r.get("Дата") or "").strip()
+        doc_type = str(r.get("Тип", "Ф-ра")).strip()
+
+        if known_norm and partner_name.upper() not in known_norm:
+            new_partners.setdefault(partner_name, debit_acc)
+
+        # Проверка за изместен ДДС период (ако period е YYYY-MM и doc_date е DD.MM.YYYY)
+        if period and re.match(r"^\d{4}-\d{2}$", period):
+            dm = re.match(r"^(\d{2})\.(\d{2})\.(\d{4})$", doc_date)
+            if dm:
+                doc_ym = f"{dm.group(3)}-{dm.group(2)}"
+                if doc_ym != period:
+                    shifted_docs.append((partner_name, doc_type, doc_num, doc_date, s))
+
+        if is_cash and abs(s) >= cash_limit_eur * 0.8:
+            cash_warnings.append((partner_name, doc_num, doc_date, s))
+
+        ranked_invoices.append((abs(s), s, partner_name, doc_type, doc_num, doc_date, debit_acc))
+
+    ki_sum = sum(_parse_amount(r.get("Сума*")) for r in ki_only)
+    di_sum = sum(_parse_amount(r.get("Сума*")) for r in di_only)
 
     lines = [
         "================================================================",
@@ -291,15 +344,49 @@ def generate_control_report(
         f"Обект:   {location_name}",
         f"Период:  {period}",
         "----------------------------------------------------------------",
-        f"Общо фактури:               {len(inv_only)} бр.",
-        f"Автоматични РКО/ПКО (брой): {len(rko_only)} бр.",
-        f"Данъчна основа:             {total_net:.2f} EUR",
-        f"ДДС (20%):                  {total_vat:.2f} EUR",
-        f"ОБЩО С ДДС:                 {total_sum:.2f} EUR",
-        f"  • В брой:                 {cash_sum:.2f} EUR",
-        f"  • По банка:               {bank_sum:.2f} EUR",
+        f"Общо документи (Ф-ра/КИ/ДИ): {len(inv_only)} бр.",
+        f"  • Кредитни известия (КИ):  {len(ki_only)} бр. ({ki_sum:.2f} EUR)",
+        f"  • Дебитни известия (ДИ):   {len(di_only)} бр. ({di_sum:.2f} EUR)",
+        f"Автоматични РКО/ПКО (брой):  {len(rko_only)} бр.",
+        f"Данъчна основа:              {total_net:.2f} EUR",
+        f"ДДС (20%):                   {total_vat:.2f} EUR",
+        f"ОБЩО С ДДС:                  {total_sum:.2f} EUR",
+        f"  • В брой:                  {cash_sum:.2f} EUR",
+        f"  • По банка:                {bank_sum:.2f} EUR",
         "----------------------------------------------------------------",
     ]
+
+    if by_account:
+        lines.append("📊 РАЗБИВКА ПО СЧЕТОВОДНИ СМЕТКИ:")
+        for acc_code, st in sorted(by_account.items(), key=lambda x: abs(x[1]["total"]), reverse=True):
+            lines.append(f"  • Сметка {acc_code:<8s}: {st['count']:>3d} бр. | ДО: {st['net']:>9.2f} EUR | Общо: {st['total']:>9.2f} EUR")
+        lines.append("----------------------------------------------------------------")
+
+    if new_partners:
+        lines.append(f"🆕 НОВИ ДОСТАВЧИЦИ ЗА ФИРМАТА ({len(new_partners)} бр. — проверете сметката):")
+        for p_name, acc_code in list(new_partners.items())[:15]:
+            lines.append(f"  • {p_name} -> сметка {acc_code}")
+        lines.append("----------------------------------------------------------------")
+
+    if shifted_docs:
+        lines.append(f"📅 ВКЛЮЧЕНИ ОТ ПРЕДХОДЕН/ДРУГ МЕСЕЦ ({len(shifted_docs)} бр. в период {period}):")
+        for p_name, d_type, d_num, d_date, s in shifted_docs:
+            lines.append(f"  • {p_name} | {d_type} №{d_num} (дата {d_date}) | {s:.2f} EUR")
+        lines.append("----------------------------------------------------------------")
+
+    if cash_warnings:
+        lines.append(f"⚠️ ЗОБП КОНТРОЛ — ПЛАЩАНИЯ В БРОЙ БЛИЗО ДО/НАД ПРАГА ({cash_limit_eur:.2f} EUR):")
+        for p_name, d_num, d_date, s in cash_warnings:
+            flag = "НАД ЛИМИТА!" if abs(s) >= cash_limit_eur else "Близо до лимита"
+            lines.append(f"  • [{flag}] {p_name} №{d_num} ({d_date}) — {s:.2f} EUR в брой")
+        lines.append("----------------------------------------------------------------")
+
+    if ranked_invoices:
+        ranked_invoices.sort(key=lambda x: x[0], reverse=True)
+        lines.append("🏆 ТОП 3 НАЙ-ГОЛЕМИ ФАКТУРИ ЗА ПЕРИОДА:")
+        for _, s, p_name, d_type, d_num, d_date, acc_code in ranked_invoices[:3]:
+            lines.append(f"  • {p_name} | {d_type} №{d_num} ({d_date}) | {s:.2f} EUR | сметка {acc_code}")
+        lines.append("----------------------------------------------------------------")
 
     if validation_res:
         lines.append(f"6-СТЕПЕННА ВАЛИДАЦИЯ: {validation_res.get('summary', '')}")
