@@ -18,7 +18,13 @@ from typing import Dict, List, Optional, Tuple
 
 ASSISTANT_DAILY_LIMIT = int(os.environ.get("ASSISTANT_DAILY_LIMIT", "40"))
 ASSISTANT_MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
-ASSISTANT_ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+ASSISTANT_EXT_TO_MIME = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+ASSISTANT_ALLOWED_IMAGE_EXTS = set(ASSISTANT_EXT_TO_MIME.keys())
 
 CATEGORY_LABELS = {
     "import_error": "❌ Грешка при импорт",
@@ -111,14 +117,16 @@ def build_company_assistant_context(conn, company_id: int, user: dict) -> Tuple[
     """, (company_id,))
     docs = c.fetchall()
 
-    partner_rules = {}
+    suppliers_map = {}
     if comp["partner_rules_json"]:
         try:
             parsed = json.loads(comp["partner_rules_json"])
             if isinstance(parsed, dict):
-                partner_rules = parsed
+                raw_sup = parsed.get("suppliers")
+                if isinstance(raw_sup, dict):
+                    suppliers_map = raw_sup
         except Exception:
-            partner_rules = {}
+            suppliers_map = {}
 
     lines = [
         f"Фирма: {comp['name']} (ЕИК: {comp['uic']}, ДДС №: {comp['vat_number'] or 'нерегистрирана'}, ДДС срок: {comp['vat_cutoff_day'] or 14}-то число)",
@@ -141,10 +149,16 @@ def build_company_assistant_context(conn, company_id: int, user: dict) -> Tuple[
             for d in docs
         ]
         lines.append("Последни обработени фактури: " + " | ".join(doc_parts))
-    if partner_rules:
-        sample_rules = list(partner_rules.items())[:15]
-        rules_str = ", ".join(f"{k} -> {v}" for k, v in sample_rules)
-        lines.append(f"Запаметени правила за доставчици ({len(partner_rules)} общо): {rules_str}")
+    if suppliers_map:
+        sample_rules = []
+        for k, v in list(suppliers_map.items())[:15]:
+            if isinstance(v, dict):
+                acc = v.get("account") or "-"
+                nm = v.get("official_name") or k
+                sample_rules.append(f"{nm} -> {acc}")
+            else:
+                sample_rules.append(f"{k} -> {v}")
+        lines.append(f"Запаметени правила за доставчици ({len(suppliers_map)} общо): " + ", ".join(sample_rules))
 
     return dict(comp), "\n".join(lines)
 
@@ -185,25 +199,36 @@ def _try_extract_rule_from_user_text(text: str) -> List[Tuple[str, str]]:
 
 
 def apply_learned_partner_rules(conn, company_id: int, rules: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
-    """Записва научените правила в companies.partner_rules_json."""
+    """Записва научените правила в companies.partner_rules_json по официалната схема {'suppliers': {...}, 'clients': {...}}."""
     if not rules:
         return []
     c = conn.cursor()
     c.execute("SELECT partner_rules_json FROM companies WHERE id = ?", (company_id,))
     row = c.fetchone()
-    existing = {}
+    existing = {"suppliers": {}, "clients": {}}
     if row and row["partner_rules_json"]:
         try:
             parsed = json.loads(row["partner_rules_json"])
             if isinstance(parsed, dict):
-                existing = parsed
+                if isinstance(parsed.get("suppliers"), dict):
+                    existing["suppliers"] = dict(parsed["suppliers"])
+                if isinstance(parsed.get("clients"), dict):
+                    existing["clients"] = dict(parsed["clients"])
         except Exception:
-            existing = {}
+            existing = {"suppliers": {}, "clients": {}}
 
     applied = []
     for partner, account in rules:
-        key = partner.upper().strip()
-        existing[key] = account
+        clean_name = partner.strip()
+        key = clean_name.upper()
+        prev = existing["suppliers"].get(key)
+        prev_seen = int(prev.get("seen_count", 0)) if isinstance(prev, dict) else 0
+        existing["suppliers"][key] = {
+            "official_name": clean_name,
+            "account": account,
+            "seen_count": prev_seen + 1,
+            "source": "assistant_chat",
+        }
         applied.append((key, account))
 
     c.execute(
@@ -261,11 +286,20 @@ def generate_assistant_reply(
     if api_key and not disable_ai:
         try:
             contents = []
-            # Last 8 messages for short conversation memory
+            # Last 8 messages normalized so turns strictly start with 'user' and alternate 'user'/'model'
             for h in history[-8:]:
-                role = "user" if h.get("sender_role") == "accountant" else "model"
+                s_role = h.get("sender_role")
+                role = "user" if s_role == "accountant" else "model"
                 txt = (h.get("content") or "").strip()
-                if txt:
+                if not txt:
+                    continue
+                if s_role == "admin":
+                    txt = f"[Отговор от Екип СалдоПро]: {txt}"
+                if not contents and role == "model":
+                    continue  # Gemini requires first turn to be 'user'
+                if contents and contents[-1]["role"] == role:
+                    contents[-1]["parts"][0]["text"] += "\n\n" + txt
+                else:
                     contents.append({"role": role, "parts": [{"text": txt}]})
 
             cat_label = CATEGORY_LABELS.get(category, CATEGORY_LABELS["general"])
@@ -277,7 +311,10 @@ def generate_assistant_reply(
                         "data": base64.b64encode(image_bytes).decode("ascii"),
                     }
                 })
-            contents.append({"role": "user", "parts": user_parts})
+            if contents and contents[-1]["role"] == "user":
+                contents[-1]["parts"].extend(user_parts)
+            else:
+                contents.append({"role": "user", "parts": user_parts})
 
             system_full = (
                 ASSISTANT_SYSTEM_PROMPT

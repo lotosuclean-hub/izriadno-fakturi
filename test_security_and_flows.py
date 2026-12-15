@@ -693,7 +693,8 @@ def run_all_tests():
     r_err = c_a.post(
         f"/api/companies/{comp_a_id}/assistant/messages",
         data={"message": "При импорта в Делта Pro даде грешка на ред 14", "category": "import_error"},
-        files={"screenshot": ("err_delta.png", io.BytesIO(fake_png), "image/png")},
+        # Умишлено подаваме фалшив text/html Content-Type за тест срещу Stored XSS!
+        files={"screenshot": ("err_delta.png", io.BytesIO(fake_png), "text/html")},
     )
     check("Изпращане на грешка при импорт със скрийншот -> 200", r_err.status_code == 200, r_err.text[:200])
     err_j = r_err.json()
@@ -703,9 +704,13 @@ def run_all_tests():
 
     r_att = c_a.get(f"/api/companies/{comp_a_id}/assistant/attachments/{user_msg_id}")
     check("Счетоводител А може да отвори прикачения скрийншот -> 200", r_att.status_code == 200 and r_att.content == fake_png)
+    check("Stored XSS защита: скрийншот с подправен text/html се сервира като image/png + nosniff",
+          r_att.headers.get("content-type", "").startswith("image/png")
+          and r_att.headers.get("x-content-type-options", "").lower() == "nosniff",
+          f"headers={r_att.headers}")
     _chk403("Счетоводител Б НЕ може да отвори скрийншота на А -> 403", c_b.get(f"/api/companies/{comp_a_id}/assistant/attachments/{user_msg_id}"))
 
-    # "Remember for future" rule learning
+    # "Remember for future" rule learning -> MUST match nested {"suppliers": {...}} schema!
     r_learn = c_a.post(
         f"/api/companies/{comp_a_id}/assistant/messages",
         data={"message": "Фактурите от ОЛКОМ занапред ги води по сметка 602", "category": "change_account"},
@@ -714,9 +719,17 @@ def run_all_tests():
     check("Правилото ОЛКОМ -> 602 е записано автоматично",
           any(r["account"] == "602" and "ОЛКОМ" in r["partner"] for r in r_learn.json().get("learned_rules", [])),
           f"got {r_learn.json().get('learned_rules')}")
+    comp_a_after_learn = c_a.get(f"/api/companies/{comp_a_id}").json()["company"]
+    check("Наученото правило влиза в официалната suppliers схема (3 -> 4 доставчика, съвместимо с engine.py)",
+          comp_a_after_learn.get("partner_rules_suppliers_count") == 4,
+          f"got {comp_a_after_learn.get('partner_rules_suppliers_count')}")
 
     # Admin ticket list, detail, reply & unread indicator lifecycle
     _chk403("Счетоводител А -> /api/admin/tickets -> 403", c_a.get("/api/admin/tickets"))
+    r_tlist_res = c_admin.get("/api/admin/tickets?status_filter=resolved")
+    check("open_count остава точен (1) дори при филтър status_filter=resolved",
+          r_tlist_res.status_code == 200 and r_tlist_res.json().get("open_count") == 1,
+          f"got {r_tlist_res.text[:200]}")
     r_tlist = c_admin.get("/api/admin/tickets?status_filter=open")
     check("Админ вижда отворения тикет в /api/admin/tickets -> 200",
           r_tlist.status_code == 200 and any(t["id"] == ticket_id for t in r_tlist.json().get("tickets", [])))

@@ -310,7 +310,9 @@ def cmd_ticket_view(server: str, ticket_id: int):
             att_req = urllib.request.Request(att_url, headers=admin_headers())
             with urllib.request.urlopen(att_req, timeout=30) as ar:
                 att_bytes = ar.read()
-            out_path = os.path.join(tickets_dir, f"ticket_{ticket_id}_msg_{m['id']}_{m['attachment_name']}")
+            raw_att = os.path.basename(str(m.get("attachment_name") or "screenshot.png").replace("\\", "/"))
+            safe_att = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", raw_att).strip(" .") or "screenshot.png"
+            out_path = os.path.join(tickets_dir, f"ticket_{ticket_id}_msg_{m['id']}_{safe_att}")
             with open(out_path, "wb") as fp:
                 fp.write(att_bytes)
             print(f"  📎 Скрийншот свален в: {out_path}")

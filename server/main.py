@@ -60,6 +60,7 @@ from .assistant import (
     ASSISTANT_DAILY_LIMIT,
     ASSISTANT_MAX_IMAGE_BYTES,
     ASSISTANT_ALLOWED_IMAGE_EXTS,
+    ASSISTANT_EXT_TO_MIME,
     CATEGORY_LABELS,
     build_company_assistant_context,
     apply_learned_partner_rules,
@@ -97,7 +98,7 @@ ALLOWED_UPLOAD_EXTS = {
 def _safe_basename(name: Optional[str], default: str = "file.bin") -> str:
     raw = (name or default).replace("\\", "/")
     base = os.path.basename(raw).strip()
-    base = base.replace("..", "_")
+    base = base.replace("..", "_").replace('"', "").replace("\r", "").replace("\n", "")
     return base or default
 
 def _client_ip(request: Request) -> str:
@@ -2936,11 +2937,11 @@ def get_company_assistant_messages(company_id: int, mark_read: int = 1, user: di
                attachment_name, attachment_mime, created_at
         FROM support_messages
         WHERE company_id = ?
-        ORDER BY id ASC
+        ORDER BY id DESC
         LIMIT 150
     """, (company_id,))
     msgs = []
-    for r in c.fetchall():
+    for r in reversed(c.fetchall()):
         d = dict(r)
         d["has_attachment"] = bool(d.get("attachment_name"))
         msgs.append(d)
@@ -3000,7 +3001,7 @@ async def post_company_assistant_message(
         if len(image_bytes) > ASSISTANT_MAX_IMAGE_BYTES:
             raise HTTPException(status_code=413, detail="Скрийншотът е твърде голям (максимум 5 MB).")
         image_name = safe_img
-        image_mime = screenshot.content_type or ("image/png" if ext == ".png" else "image/jpeg")
+        image_mime = ASSISTANT_EXT_TO_MIME[ext]
 
     conn = get_connection()
     verify_company_access(user, company_id, conn)
@@ -3038,7 +3039,7 @@ async def post_company_assistant_message(
     existing_open = c.fetchone()
     ticket_id = existing_open["id"] if existing_open else None
 
-    # Save user's message first
+    # Save user's message first and release DB connection before external AI HTTP call
     sender_name = user.get("full_name") or user.get("username") or "Счетоводител"
     c.execute("""
         INSERT INTO support_messages (
@@ -3048,17 +3049,23 @@ async def post_company_assistant_message(
         VALUES (?, ?, 'accountant', ?, ?, ?, ?, ?, ?, ?)
     """, (company_id, ticket_id, sender_name, cat, msg_text, image_name, image_mime, image_bytes, now_str))
     user_msg_id = c.lastrowid
+    conn.commit()
+    conn.close()
 
-    # Generate assistant reply (IP-protected, context-aware, multimodal)
-    reply_text, needs_ticket, learned_rules, used_ai = generate_assistant_reply(
-        company_context=comp_ctx,
-        history=history,
-        user_message=msg_text,
-        category=cat,
-        image_bytes=image_bytes,
-        image_mime=image_mime,
+    # Generate assistant reply off the event loop (no open DB transaction held!)
+    import asyncio
+    reply_text, needs_ticket, learned_rules, used_ai = await asyncio.to_thread(
+        generate_assistant_reply,
+        comp_ctx,
+        history,
+        msg_text,
+        cat,
+        image_bytes,
+        image_mime,
     )
 
+    conn = get_connection()
+    c = conn.cursor()
     applied_rules = apply_learned_partner_rules(conn, company_id, learned_rules)
 
     # Open or update ticket if needed
@@ -3172,10 +3179,16 @@ def get_company_assistant_attachment(company_id: int, msg_id: int, user: dict = 
     conn.close()
     if not row or not row["attachment_data"]:
         raise HTTPException(status_code=404, detail="Прикаченият файл не е намерен.")
+    safe_att = _safe_basename(row["attachment_name"], "screenshot.png")
+    ext = os.path.splitext(safe_att)[1].lower()
+    safe_mime = ASSISTANT_EXT_TO_MIME.get(ext, "application/octet-stream")
     return Response(
         content=bytes(row["attachment_data"]),
-        media_type=row["attachment_mime"] or "image/png",
-        headers={"Content-Disposition": f'inline; filename="{_safe_basename(row["attachment_name"], "screenshot.png")}"'},
+        media_type=safe_mime,
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_att}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -3216,7 +3229,9 @@ def admin_list_tickets(status_filter: str = "all", user: dict = Depends(require_
         att = c.fetchone()
         r["attachment_count"] = int(att["cnt"] if att else 0)
         r["category_label"] = CATEGORY_LABELS.get(r["category"], r["category"])
-    open_count = sum(1 for r in rows if r["status"] == "open")
+    c.execute("SELECT COUNT(*) as cnt FROM support_tickets WHERE status = 'open'")
+    oc_row = c.fetchone()
+    open_count = int(oc_row["cnt"] if oc_row else 0)
     conn.close()
     return {"tickets": rows, "open_count": open_count}
 
@@ -3244,11 +3259,11 @@ def admin_get_ticket_detail(ticket_id: int, user: dict = Depends(require_admin))
                attachment_name, attachment_mime, created_at
         FROM support_messages
         WHERE company_id = ?
-        ORDER BY id ASC
+        ORDER BY id DESC
         LIMIT 100
     """, (ticket["company_id"],))
     msgs = []
-    for r in c.fetchall():
+    for r in reversed(c.fetchall()):
         d = dict(r)
         d["has_attachment"] = bool(d.get("attachment_name"))
         msgs.append(d)
@@ -3276,10 +3291,16 @@ def admin_get_ticket_attachment(ticket_id: int, msg_id: int, user: dict = Depend
     conn.close()
     if not row or not row["attachment_data"]:
         raise HTTPException(status_code=404, detail="Прикаченият файл не е намерен.")
+    safe_att = _safe_basename(row["attachment_name"], "screenshot.png")
+    ext = os.path.splitext(safe_att)[1].lower()
+    safe_mime = ASSISTANT_EXT_TO_MIME.get(ext, "application/octet-stream")
     return Response(
         content=bytes(row["attachment_data"]),
-        media_type=row["attachment_mime"] or "image/png",
-        headers={"Content-Disposition": f'inline; filename="{_safe_basename(row["attachment_name"], "screenshot.png")}"'},
+        media_type=safe_mime,
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_att}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -3310,7 +3331,7 @@ def admin_reply_ticket(ticket_id: int, req: AdminTicketReplyRequest, user: dict 
     resolved_at = now_str if req.resolve else None
     c.execute("""
         UPDATE support_tickets
-        SET status = ?, has_unread_reply = 1, updated_at = ?, resolved_at = COALESCE(?, resolved_at)
+        SET status = ?, has_unread_reply = 1, updated_at = ?, resolved_at = ?
         WHERE id = ?
     """, (new_status, now_str, resolved_at, ticket_id))
     conn.commit()

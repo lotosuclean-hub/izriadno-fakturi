@@ -3554,6 +3554,7 @@
       pushAppHistory({ view: 'accountant', screen: 'company', companyId: Number(companyId), tab: 'workspace' }, `#company-${companyId}`);
       await loadCompanyDetails(false);
       await loadBatchData();
+      refreshCompanyAssistantBadge(companyId);
     }
 
     async function selectCompany(compId) {
@@ -5870,7 +5871,7 @@
         const bubbleCls = isAcc
           ? 'bg-indigo-600 text-white rounded-2xl rounded-br-sm'
           : (isAdminMsg
-              ? 'bg-emerald-950/80 text-emerald-100 border border-emerald-500/40 rounded-2xl rounded-bl-sm'
+              ? 'bg-emerald-950/80 text-emerald-200 border border-emerald-500/40 rounded-2xl rounded-bl-sm'
               : 'bg-slate-800 text-slate-100 border border-slate-700 rounded-2xl rounded-bl-sm');
         const label = isAcc
           ? _escAssistant(m.sender_name || 'Счетоводител')
@@ -5970,7 +5971,7 @@
       const input = document.getElementById('assistant-message-input');
       const btn = document.getElementById('assistant-send-btn');
       const text = (input?.value || '').trim();
-      if (!compId || !text) return;
+      if (!compId || !text || (btn && btn.disabled)) return;
 
       btn.disabled = true;
       const prevBtnText = btn.innerText;
@@ -5996,12 +5997,14 @@
 
         // Reload thread cleanly so images & order are 100% synced
         const res2 = await fetch(`/api/companies/${compId}/assistant/messages?mark_read=1`, { cache: 'no-store' });
-        const d2 = await res2.json();
-        const listEl = document.getElementById('assistant-messages-list');
-        listEl.innerHTML = _renderAssistantMessagesHtml(d2.messages || [], compId, false);
-        listEl.scrollTop = listEl.scrollHeight;
-        _renderAssistantTicketBadge(d2.last_ticket);
-        document.getElementById('assistant-daily-counter').innerText = `${d2.daily_used || 0}/${d2.daily_limit || 40} днес`;
+        if (res2.ok) {
+          const d2 = await res2.json();
+          const listEl = document.getElementById('assistant-messages-list');
+          listEl.innerHTML = _renderAssistantMessagesHtml(d2.messages || [], compId, false);
+          listEl.scrollTop = listEl.scrollHeight;
+          _renderAssistantTicketBadge(d2.last_ticket);
+          document.getElementById('assistant-daily-counter').innerText = `${d2.daily_used || 0}/${d2.daily_limit || 40} днес`;
+        }
         refreshCompanyAssistantBadge(compId);
       } catch (err) {
         alert(err.message || 'Възникна грешка при изпращане на съобщението.');
@@ -6019,7 +6022,10 @@
       const st = filterEl ? filterEl.value : 'open';
       try {
         const res = await fetch(`/api/admin/tickets?status_filter=${encodeURIComponent(st)}`, { cache: 'no-store' });
-        if (!res.ok) return;
+        if (!res.ok) {
+          listEl.innerHTML = '<p class="text-rose-400 text-center py-3">Грешка при зареждане на заявките.</p>';
+          return;
+        }
         const data = await res.json();
         const tickets = data.tickets || [];
         if (badgeEl) {
