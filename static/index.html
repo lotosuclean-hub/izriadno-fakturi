@@ -2138,6 +2138,9 @@
             <button type="button" onclick="adjustPreviewZoom(0.25)" class="w-8 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm flex items-center justify-center transition-colors" title="Увеличи">+</button>
             <button type="button" onclick="rotatePreviewImage()" class="w-8 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm flex items-center justify-center transition-colors ml-0.5" title="Завърти на 90°">↻</button>
           </div>
+          <button type="button" onclick="printCurrentPreviewDoc()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/40 text-xs font-bold flex items-center gap-1 shadow transition-all active:scale-95" title="Отпечатай фактурата на хартия (A4)">
+            <span>🖨️</span> <span class="hidden sm:inline">Печат</span>
+          </button>
           <a id="doc-preview-external" href="#" target="_blank" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-colors" title="Отвори в нов таб">
             <span>↗</span> <span class="hidden sm:inline">Нов таб</span>
           </a>
@@ -4141,7 +4144,88 @@
       }
     }
 
+    let currentPreviewDoc = null;
+
+    function printDocumentById(docId, docTitle = 'Фактура', mimeType = '', rotationDeg = 0) {
+      if (!docId) return;
+      const safeTitle = String(docTitle || 'Фактура');
+      const isPdf = (mimeType && mimeType.toLowerCase().includes('pdf')) || safeTitle.toLowerCase().includes('.pdf') || safeTitle.toLowerCase().includes('(pdf)');
+      const fileUrl = `/api/documents/${Number(docId)}/view?t=${Date.now()}`;
+
+      // Remove any previous hidden print iframe
+      const oldFrame = document.getElementById('saldopro-print-frame');
+      if (oldFrame) oldFrame.remove();
+
+      const iframe = document.createElement('iframe');
+      iframe.id = 'saldopro-print-frame';
+      iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+      document.body.appendChild(iframe);
+
+      if (isPdf) {
+        iframe.onload = () => {
+          try {
+            iframe.contentWindow.focus();
+            iframe.contentWindow.print();
+          } catch (e) {
+            window.open(fileUrl, '_blank', 'noopener');
+          }
+        };
+        iframe.src = fileUrl;
+        return;
+      }
+
+      const rot = ((Number(rotationDeg) || 0) % 360 + 360) % 360;
+      const isSideways = (rot === 90 || rot === 270);
+      const imgStyle = isSideways
+        ? `max-width:275mm;max-height:190mm;transform:rotate(${rot}deg);`
+        : (rot === 180 ? `max-width:196mm;max-height:280mm;transform:rotate(180deg);` : 'max-width:196mm;max-height:280mm;');
+
+      const doc = iframe.contentDocument || iframe.contentWindow.document;
+      doc.open();
+      doc.write(`<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8" />
+  <title>${_escAssistant(safeTitle)}</title>
+  <style>
+    @page { size: A4; margin: 6mm; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #ffffff; }
+    .wrap { width: 100%; height: 100vh; display: flex; align-items: center; justify-content: center; }
+    img { display: block; object-fit: contain; ${imgStyle} }
+  </style>
+</head>
+<body>
+  <div class="wrap"><img id="print-img" alt="Фактура" /></div>
+</body>
+</html>`);
+      doc.close();
+
+      const printImg = doc.getElementById('print-img');
+      if (printImg) {
+        printImg.onload = () => {
+          setTimeout(() => {
+            try {
+              iframe.contentWindow.focus();
+              iframe.contentWindow.print();
+            } catch (e) {
+              window.open(fileUrl, '_blank', 'noopener');
+            }
+          }, 120);
+        };
+        printImg.onerror = () => {
+          window.open(fileUrl, '_blank', 'noopener');
+        };
+        printImg.src = fileUrl;
+      }
+    }
+
+    function printCurrentPreviewDoc() {
+      if (!currentPreviewDoc) return;
+      printDocumentById(currentPreviewDoc.id, currentPreviewDoc.name, currentPreviewDoc.mimeType, previewRotation);
+    }
+
     function openDocPreview(docId, origName, fileSize, uploadedAt, mimeType) {
+      currentPreviewDoc = { id: docId, name: origName, mimeType: mimeType || '' };
       const modal = document.getElementById('modal-view-document');
       const title = document.getElementById('doc-preview-title');
       const meta = document.getElementById('doc-preview-meta');
@@ -4825,8 +4909,11 @@
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button onclick="openDocPreview(${d.id}, '${safeName}', ${d.file_size || 0}, '${escapeHtmlAttr(dateStr)}', '${escapeHtmlAttr(d.mime_type || '')}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95">
+            <button type="button" onclick="openDocPreview(${d.id}, '${safeName}', ${d.file_size || 0}, '${escapeHtmlAttr(dateStr)}', '${escapeHtmlAttr(d.mime_type || '')}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95">
               <span>🔍</span> Преглед
+            </button>
+            <button type="button" onclick="printDocumentById(${d.id}, '${safeName}', '${escapeHtmlAttr(d.mime_type || '')}', 0)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95" title="Отпечатай фактурата на хартия (A4)">
+              <span>🖨️</span>
             </button>
           </div>
         </div>
