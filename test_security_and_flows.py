@@ -817,12 +817,18 @@ def run_all_tests():
             "year": "2026",
             "month": "12",
             "expected_uic": "205551112",
-            "file_type": "purchase_xls",
+            "file_type": "open_preview_xls",
             "doc_count": "2",
         },
         files={"file": ("OPEN_Pokupki_205551112_O1_2026-12.xls", io.BytesIO(cr_bytes), "application/vnd.ms-excel")},
     )
-    check("Админ качва истински отворен .xls за Контролен доклад -> 200", r_up_cr.status_code == 200, r_up_cr.text[:200])
+    check("Админ качва жив отворен преглед (open_preview_xls) за Контролен доклад -> 200", r_up_cr.status_code == 200, r_up_cr.text[:200])
+
+    # open_preview_xls НЕ трябва да влиза в local-sync-manifest (папката Microinvest на счетоводителя)!
+    r_sync_check = c_a.get("/api/accountant/local-sync-manifest").json()
+    comp_a_sync2 = next((c for c in r_sync_check.get("companies", []) if c["id"] == comp_a_id), {})
+    check("open_preview_xls НЕ се появява в локалната папка за импорт (local-sync-manifest)",
+          all("OPEN_Pokupki_205551112" not in f.get("filename", "") for f in comp_a_sync2.get("files", [])))
 
     r_cr = c_a.get(f"/api/companies/{comp_a_id}/control-report?period=2026-12")
     check("Счетоводител А чете Жив Контролен доклад -> 200", r_cr.status_code == 200, r_cr.text[:200])
@@ -834,6 +840,10 @@ def run_all_tests():
           and cr_j["summary"]["cash_sum"] == 120.0
           and {a["account"] for a in cr_j["by_account"]} == {"3041", "602"},
           f"got {cr_j.get('summary')} / {cr_j.get('by_account')}")
+    check("Докладът групира по доставчик (2 уникални доставчика в suppliers)",
+          len(cr_j.get("suppliers", [])) == 2
+          and any(s["partner"] == "НОВ ДОСТАВЧИК ООД" and s["payment_summary"] == "В брой" for s in cr_j["suppliers"]),
+          f"suppliers={cr_j.get('suppliers')}")
     check("Докладът маркира прехвърленото КИ от 26.11.2026 (shifted_docs) и свързва doc_id",
           len(cr_j.get("shifted_docs", [])) == 1
           and any(r.get("doc_id") == doc_a_id for r in cr_j.get("rows", [])),
@@ -841,6 +851,13 @@ def run_all_tests():
     check("Докладът открива новия доставчик 'НОВ ДОСТАВЧИК ООД'",
           any(np["partner"] == "НОВ ДОСТАВЧИК ООД" for np in cr_j.get("new_partners", [])),
           f"new_partners={cr_j.get('new_partners')}")
+
+    # След затваряне на месеца (close-month), Контролният доклад започва наново (0 отворени)
+    c_admin.post("/api/admin/close-month/2026/12", json={})
+    r_cr_closed = c_a.get(f"/api/companies/{comp_a_id}/control-report").json()
+    check("След close-month за 2026-12, Контролният доклад се изчиства за новия месец (0 реда)",
+          len(r_cr_closed.get("suppliers", [])) == 0 and len(r_cr_closed.get("available_periods", [])) == 0,
+          f"got {r_cr_closed.get('available_periods')} / {len(r_cr_closed.get('suppliers', []))}")
 
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")

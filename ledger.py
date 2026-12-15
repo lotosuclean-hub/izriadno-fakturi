@@ -183,6 +183,20 @@ def route_and_record_invoices(manifest: dict, rows: list, file_type: str = "purc
             preview_xls = os.path.join(open_dir, f"OPEN_{type_prefix}_{manifest['uic']}_{manifest['location_code']}_{inv_y}-{inv_m:02d}.xls")
             engine.save_as_model_xls(existing_rows, preview_xls, export_period=f"{inv_y}-{inv_m:02d}")
 
+            # Качваме живия преглед на отворения .xls като 'open_preview_xls' за Контролния доклад (не пипа Готови файлове!)
+            if file_type == "purchase_xls":
+                try:
+                    with open(preview_xls, "rb") as _pfp:
+                        _pbytes = _pfp.read()
+                    _uniq_open = sum(1 for r in existing_rows if not (str(r.get("Сметки", "")).startswith(("401-509", "401-501")) or str(r.get("Сметки", "")).endswith("-411")))
+                    _upload_monthly_xls(
+                        server, manifest, inv_y, inv_m, "open_preview_xls",
+                        os.path.basename(preview_xls), _pbytes,
+                        doc_count=_uniq_open or len(existing_rows), is_supplementary=False,
+                    )
+                except Exception as _pe:
+                    print(f"  [open_preview_xls warning] {_pe}")
+
             print(f"🟢 [ОТВОРЕН {inv_m:02d}.{inv_y}] Добавени {added_now} нови фактури (общо {len(existing_rows)} бр.) -> {open_dir}")
             results.append({"period": f"{inv_y}-{inv_m:02d}", "mode": "accumulated_open", "added": added_now, "total": len(existing_rows)})
 

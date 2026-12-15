@@ -842,7 +842,7 @@ def get_companies(accountant_id: Optional[int] = None, user: dict = Depends(requ
         SELECT b.company_id, COUNT(*) as cnt
         FROM export_files e
         JOIN batches b ON e.batch_id = b.id
-        WHERE e.downloaded_at IS NULL
+        WHERE e.downloaded_at IS NULL AND e.file_type != 'open_preview_xls'
         GROUP BY b.company_id
     """)
     pending_map = {int(r["company_id"]): int(r["cnt"]) for r in c.fetchall()}
@@ -1595,8 +1595,9 @@ def get_or_create_batch(company_id: int, location_id: int, year: int, month: int
         FROM export_files e
         JOIN batches b ON e.batch_id = b.id
         LEFT JOIN packages p ON e.package_id = p.id
-        WHERE e.batch_id = ?
-           OR (b.company_id = ? AND b.location_id = ? AND e.downloaded_at IS NULL)
+        WHERE e.file_type != 'open_preview_xls'
+          AND (e.batch_id = ?
+           OR (b.company_id = ? AND b.location_id = ? AND e.downloaded_at IS NULL))
         ORDER BY e.created_at DESC
     """, (batch_id, company_id, location_id))
     exports = [dict(row) for row in c.fetchall()]
@@ -2289,11 +2290,15 @@ async def admin_upload_monthly_result(
     if b:
         batch_id = b["id"]
     else:
+        init_status = "collecting" if file_type == "open_preview_xls" else ("closed" if is_supplementary else "completed")
         c.execute("""
             INSERT INTO batches (company_id, location_id, year, month, status)
             VALUES (?, ?, ?, ?, ?)
-        """, (company_id, location_id, year, month, "closed" if is_supplementary else "completed"))
+        """, (company_id, location_id, year, month, init_status))
         batch_id = c.lastrowid
+
+    if file_type == "open_preview_xls":
+        c.execute("DELETE FROM export_files WHERE batch_id = ? AND file_type = 'open_preview_xls'", (batch_id,))
 
     file_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(file_bytes) > MAX_UPLOAD_BYTES:
@@ -2567,6 +2572,7 @@ def get_accountant_late_alerts(accountant_id: Optional[int] = None, user: dict =
         JOIN companies comp ON b.company_id = comp.id
         JOIN locations loc ON b.location_id = loc.id
         WHERE e.downloaded_at IS NULL
+          AND e.file_type != 'open_preview_xls'
           AND (e.filename LIKE '%Dopulnitelna%' OR b.status = 'closed')
     """
     params = []
@@ -2645,7 +2651,7 @@ def accountant_local_sync_manifest(user: dict = Depends(require_user)):
             SELECT e.id, e.file_type, e.filename, b.location_id, b.year, b.month
             FROM export_files e
             JOIN batches b ON e.batch_id = b.id
-            WHERE b.company_id = ?
+            WHERE b.company_id = ? AND e.file_type != 'open_preview_xls'
             ORDER BY e.id DESC
         """, (cid,))
         seen_export_slots = set()
@@ -3001,12 +3007,14 @@ def get_company_control_report(
         except Exception:
             pass
 
-    # Налични периоди с експорти за фирмата (покупки)
+    # Налични ОТВОРЕНИ периоди (само текущо осчетоводявани, преди close-month / приключване на ДДС)
     c.execute("""
         SELECT DISTINCT b.year, b.month
         FROM export_files ef
         JOIN batches b ON ef.batch_id = b.id
-        WHERE b.company_id = ? AND ef.file_type = 'purchase_xls'
+        WHERE b.company_id = ?
+          AND COALESCE(b.status, 'collecting') != 'closed'
+          AND ef.file_type IN ('open_preview_xls', 'purchase_xls')
         ORDER BY b.year DESC, b.month DESC
     """, (company_id,))
     avail_periods = [f"{r['year']}-{int(r['month']):02d}" for r in c.fetchall()]
@@ -3030,7 +3038,9 @@ def get_company_control_report(
         FROM export_files ef
         JOIN batches b ON ef.batch_id = b.id
         LEFT JOIN locations l ON b.location_id = l.id
-        WHERE b.company_id = ? AND ef.file_type = 'purchase_xls'
+        WHERE b.company_id = ?
+          AND COALESCE(b.status, 'collecting') != 'closed'
+          AND ef.file_type IN ('open_preview_xls', 'purchase_xls')
     """
     params = [company_id]
     if target_year and target_month:
@@ -3039,21 +3049,18 @@ def get_company_control_report(
     if location_id:
         sql += " AND b.location_id = ?"
         params.append(location_id)
-    sql += " ORDER BY ef.id DESC"
+    sql += " ORDER BY CASE WHEN ef.file_type = 'open_preview_xls' THEN 0 ELSE 1 END, ef.id DESC"
     c.execute(sql, tuple(params))
     all_exports = c.fetchall()
 
-    # Дедупликация: само най-новият файл за (location_id, year, month, file_type) + евентуални Dopulnitelna
+    # Дедупликация: само най-новият отворен файл за (location_id, year, month)
     selected_exports = []
     seen_keys = set()
     for ef in all_exports:
-        fname_low = (ef["filename"] or "").lower()
-        is_supp = "dopulnitelna" in fname_low or "допълнителна" in fname_low
-        key = (ef["location_id"], ef["year"], ef["month"], ef["file_type"])
-        if is_supp or key not in seen_keys:
+        key = (ef["location_id"], ef["year"], ef["month"])
+        if key not in seen_keys:
             selected_exports.append(ef)
-            if not is_supp:
-                seen_keys.add(key)
+            seen_keys.add(key)
 
     # Мап на архивираните документи (scoped по location_id + partner + inv_norm) за точен Преглед / Печат
     doc_sql = """
@@ -3282,6 +3289,63 @@ def get_company_control_report(
     new_partners_list = list(new_partners.values())
     top_invoices = sorted(rows_out, key=lambda x: abs(x["total"]), reverse=True)[:3]
 
+    # Групиране по доставчик (по 1 ред за всяка фирма доставчик)
+    sup_map = {}
+    for r in rows_out:
+        p_key = r["partner"].upper()
+        entry = sup_map.get(p_key)
+        if not entry:
+            entry = {
+                "partner": r["partner"],
+                "uic": r["uic"],
+                "accounts": [],
+                "primary_account": r["debit_account"],
+                "doc_count": 0,
+                "ki_count": 0,
+                "total_net": 0.0,
+                "total_vat": 0.0,
+                "total_sum": 0.0,
+                "cash_count": 0,
+                "bank_count": 0,
+                "is_new_partner": False,
+                "has_shifted_period": False,
+                "sample_doc_id": None,
+                "sample_doc_label": "",
+                "sample_mime_type": "",
+            }
+            sup_map[p_key] = entry
+        if r["debit_account"] and r["debit_account"] not in entry["accounts"]:
+            entry["accounts"].append(r["debit_account"])
+        entry["doc_count"] += 1
+        if r["doc_type"] == "КИ" or r["total"] < 0:
+            entry["ki_count"] += 1
+        entry["total_net"] = round(entry["total_net"] + r["net"], 2)
+        entry["total_vat"] = round(entry["total_vat"] + r["vat"], 2)
+        entry["total_sum"] = round(entry["total_sum"] + r["total"], 2)
+        if r["is_cash"]:
+            entry["cash_count"] += 1
+        else:
+            entry["bank_count"] += 1
+        if r["is_new_partner"]:
+            entry["is_new_partner"] = True
+        if r["is_shifted_period"]:
+            entry["has_shifted_period"] = True
+        if r["doc_id"] and not entry["sample_doc_id"]:
+            entry["sample_doc_id"] = r["doc_id"]
+            entry["sample_doc_label"] = f"{r['partner']} {r['doc_type']} №{r['doc_num']}"
+            entry["sample_mime_type"] = r["mime_type"]
+
+    suppliers_list = []
+    for entry in sup_map.values():
+        if entry["cash_count"] > 0 and entry["bank_count"] > 0:
+            entry["payment_summary"] = "Смесено"
+        elif entry["cash_count"] > 0:
+            entry["payment_summary"] = "В брой"
+        else:
+            entry["payment_summary"] = "По банка"
+        suppliers_list.append(entry)
+    suppliers_list.sort(key=lambda x: abs(x["total_sum"]), reverse=True)
+
     return {
         "period": target_period,
         "available_periods": avail_periods,
@@ -3304,6 +3368,7 @@ def get_company_control_report(
         "shifted_docs": shifted_docs,
         "cash_warnings": cash_warnings,
         "top_invoices": top_invoices,
+        "suppliers": suppliers_list,
         "rows": rows_out,
     }
 
