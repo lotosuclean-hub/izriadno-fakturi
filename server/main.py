@@ -2879,6 +2879,402 @@ def download_export_file(batch_id: int, file_type: str, user: dict = Depends(req
         media_type="application/vnd.ms-excel"
     )
 
+# ----------------- Live Control Report & Postings Preview (from Open .xls) -----------------
+def _extract_primary_debit_account(accounts_str: str) -> str:
+    """Извлича основната дебитна сметка (без ДДС сметката 453/* и без '%')."""
+    raw = (accounts_str or "").strip()
+    if not raw:
+        return "Неуточнена"
+    debit_side = raw.split("-")[0]
+    parts = [p.replace("%", "").strip() for p in debit_side.split(";") if p.strip()]
+    non_vat = [p for p in parts if not p.startswith("453")]
+    return (non_vat[0] if non_vat else (parts[0] if parts else "Неуточнена"))
+
+
+def _parse_xls_amount_parts(raw_val, accounts_str: str = "") -> tuple:
+    """Връща (total, net, vat) от Microinvest клетка 'Сума*', с коректна обработка на скоби, 0% ДДС и 3+ части."""
+    import re as _re
+    has_vat = ("%" in (accounts_str or "")) or ("453" in (accounts_str or ""))
+    if raw_val is None or raw_val == "":
+        return 0.0, 0.0, 0.0
+    if isinstance(raw_val, (int, float)):
+        s = round(float(raw_val), 2)
+        if has_vat:
+            net = round(s / 1.20, 2)
+            return s, net, round(s - net, 2)
+        return s, s, 0.0
+
+    txt = _re.sub(r"\(.*?\)", "", str(raw_val)).strip().replace(" ", "").replace(",", ".")
+    if ";" in txt:
+        parts = []
+        for p in txt.split(";"):
+            clean_p = _re.sub(r"[^0-9.\-]", "", p)
+            if clean_p:
+                try:
+                    parts.append(float(clean_p))
+                except Exception:
+                    pass
+        if len(parts) >= 2:
+            tot = round(sum(parts), 2)
+            if has_vat:
+                # В Microinvest последната част при 453/* е ДДС (или 2-рата при 2 части)
+                vat = round(parts[-1], 2)
+                net = round(tot - vat, 2)
+                return tot, net, vat
+            return tot, tot, 0.0
+        if len(parts) == 1:
+            s = round(parts[0], 2)
+            if has_vat:
+                net = round(s / 1.20, 2)
+                return s, net, round(s - net, 2)
+            return s, s, 0.0
+
+    clean = _re.sub(r"[^0-9.\-]", "", txt)
+    try:
+        s = round(float(clean), 2)
+    except Exception:
+        s = 0.0
+    if has_vat:
+        net = round(s / 1.20, 2)
+        return s, net, round(s - net, 2)
+    return s, s, 0.0
+
+
+def _format_xls_date(raw_val, datemode: int = 0) -> str:
+    import re as _re
+    if raw_val is None or raw_val == "":
+        return ""
+    if isinstance(raw_val, (int, float)) and raw_val > 1000:
+        try:
+            import xlrd as _xlrd
+            dt = _xlrd.xldate_as_datetime(raw_val, datemode)
+            return dt.strftime("%d.%m.%Y")
+        except Exception:
+            return str(raw_val)
+    s = str(raw_val).strip()
+    m_iso = _re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})$", s)
+    if m_iso:
+        return f"{int(m_iso.group(3)):02d}.{int(m_iso.group(2)):02d}.{m_iso.group(1)}"
+    m_bg = _re.match(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$", s)
+    if m_bg:
+        return f"{int(m_bg.group(1)):02d}.{int(m_bg.group(2)):02d}.{m_bg.group(3)}"
+    return s
+
+
+@app.get("/api/companies/{company_id}/control-report")
+def get_company_control_report(
+    company_id: int,
+    period: Optional[str] = None,
+    location_id: Optional[int] = None,
+    user: dict = Depends(require_user),
+):
+    """
+    Чете на живо последните отворени Microinvest .xls файлове (покупки) за избрания период и връща
+    Контролен доклад (разбивка по сметки, нови доставчици, прехвърлени периоди, КИ/ДИ, ЗОБП, Топ 3)
+    + пълна таблица на контировките по фирми.
+    """
+    import json as _json
+    import re as _re
+    import xlrd as _xlrd
+
+    _require_accountant_or_admin(user)
+    conn = get_connection()
+    verify_company_access(user, company_id, conn)
+    c = conn.cursor()
+
+    c.execute("SELECT id, name, uic, partner_rules_json FROM companies WHERE id = ?", (company_id,))
+    comp = c.fetchone()
+    if not comp:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Фирмата не е намерена.")
+
+    known_suppliers = set()
+    if comp["partner_rules_json"]:
+        try:
+            pr = _json.loads(comp["partner_rules_json"])
+            if isinstance(pr, dict) and isinstance(pr.get("suppliers"), dict):
+                for k, v in pr["suppliers"].items():
+                    known_suppliers.add(str(k).strip().upper())
+                    if isinstance(v, dict) and v.get("official_name"):
+                        known_suppliers.add(str(v["official_name"]).strip().upper())
+        except Exception:
+            pass
+
+    # Налични периоди с експорти за фирмата (покупки)
+    c.execute("""
+        SELECT DISTINCT b.year, b.month
+        FROM export_files ef
+        JOIN batches b ON ef.batch_id = b.id
+        WHERE b.company_id = ? AND ef.file_type = 'purchase_xls'
+        ORDER BY b.year DESC, b.month DESC
+    """, (company_id,))
+    avail_periods = [f"{r['year']}-{int(r['month']):02d}" for r in c.fetchall()]
+
+    target_period = (period or "").strip()
+    if (not target_period or (avail_periods and target_period not in avail_periods)) and avail_periods:
+        target_period = avail_periods[0]
+
+    target_year = None
+    target_month = None
+    if target_period and "-" in target_period:
+        try:
+            y_s, m_s = target_period.split("-", 1)
+            target_year, target_month = int(y_s), int(m_s)
+        except Exception:
+            target_year, target_month = None, None
+
+    sql = """
+        SELECT ef.id, ef.filename, ef.file_type, ef.file_path, ef.file_data, ef.created_at,
+               b.location_id, b.year, b.month, l.name as location_name, l.code as location_code
+        FROM export_files ef
+        JOIN batches b ON ef.batch_id = b.id
+        LEFT JOIN locations l ON b.location_id = l.id
+        WHERE b.company_id = ? AND ef.file_type = 'purchase_xls'
+    """
+    params = [company_id]
+    if target_year and target_month:
+        sql += " AND b.year = ? AND b.month = ?"
+        params.extend([target_year, target_month])
+    if location_id:
+        sql += " AND b.location_id = ?"
+        params.append(location_id)
+    sql += " ORDER BY ef.id DESC"
+    c.execute(sql, tuple(params))
+    all_exports = c.fetchall()
+
+    # Дедупликация: само най-новият файл за (location_id, year, month, file_type) + евентуални Dopulnitelna
+    selected_exports = []
+    seen_keys = set()
+    for ef in all_exports:
+        fname_low = (ef["filename"] or "").lower()
+        is_supp = "dopulnitelna" in fname_low or "допълнителна" in fname_low
+        key = (ef["location_id"], ef["year"], ef["month"], ef["file_type"])
+        if is_supp or key not in seen_keys:
+            selected_exports.append(ef)
+            if not is_supp:
+                seen_keys.add(key)
+
+    # Мап на архивираните документи (scoped по location_id + partner + inv_norm) за точен Преглед / Печат
+    doc_sql = """
+        SELECT id, location_id, detected_invoice_num, detected_partner, detected_date, mime_type
+        FROM documents
+        WHERE company_id = ? AND (detected_invoice_num IS NOT NULL OR detected_partner IS NOT NULL)
+    """
+    doc_params = [company_id]
+    if location_id:
+        doc_sql += " AND location_id = ?"
+        doc_params.append(location_id)
+    doc_sql += " ORDER BY id DESC LIMIT 4000"
+    c.execute(doc_sql, tuple(doc_params))
+    doc_by_loc_partner_num = {}
+    doc_by_loc_num = {}
+    doc_by_loc_partner_date = {}
+    for d in c.fetchall():
+        loc_i = d["location_id"]
+        inv_raw = str(d["detected_invoice_num"] or "").strip()
+        inv_norm = inv_raw.lstrip("0") or inv_raw
+        p_norm = str(d["detected_partner"] or "").strip().upper()
+        dt_norm = _format_xls_date(d["detected_date"])
+        val = (d["id"], d["mime_type"] or "")
+        if inv_norm and p_norm and (loc_i, p_norm, inv_norm) not in doc_by_loc_partner_num:
+            doc_by_loc_partner_num[(loc_i, p_norm, inv_norm)] = val
+        if inv_norm and (loc_i, inv_norm) not in doc_by_loc_num:
+            doc_by_loc_num[(loc_i, inv_norm)] = val
+        if p_norm and dt_norm and (loc_i, p_norm, dt_norm) not in doc_by_loc_partner_date:
+            doc_by_loc_partner_date[(loc_i, p_norm, dt_norm)] = val
+    conn.close()
+
+    rows_out = []
+    source_files = []
+    rko_count = 0
+    by_account = {}
+    new_partners = {}
+    shifted_docs = []
+    cash_warnings = []
+    cash_limit_eur = 5112.92
+
+    total_net = 0.0
+    total_vat = 0.0
+    total_sum = 0.0
+    cash_sum = 0.0
+    bank_sum = 0.0
+    ki_count = 0
+    ki_sum = 0.0
+    di_count = 0
+    di_sum = 0.0
+
+    for ef in selected_exports:
+        raw_bytes = None
+        if ef["file_data"]:
+            raw_bytes = bytes(ef["file_data"])
+        elif ef["file_path"] and os.path.exists(ef["file_path"]):
+            with open(ef["file_path"], "rb") as fp:
+                raw_bytes = fp.read()
+        if not raw_bytes:
+            continue
+
+        try:
+            wb = _xlrd.open_workbook(file_contents=raw_bytes)
+            sh = wb.sheet_by_name("Операции") if "Операции" in wb.sheet_names() else wb.sheet_by_index(0)
+        except Exception:
+            continue
+
+        source_files.append({
+            "id": ef["id"],
+            "filename": ef["filename"],
+            "location_name": ef["location_name"] or "",
+            "created_at": ef["created_at"],
+            "period": f"{ef['year']}-{int(ef['month']):02d}",
+        })
+
+        if sh.nrows < 2:
+            continue
+        headers = [str(sh.cell_value(0, col)).strip() for col in range(sh.ncols)]
+        col_idx = {h: i for i, h in enumerate(headers)}
+
+        def _cell(r_i, *names):
+            for nm in names:
+                if nm in col_idx:
+                    return sh.cell_value(r_i, col_idx[nm])
+            return ""
+
+        file_ym = f"{ef['year']}-{int(ef['month']):02d}"
+        ef_loc_id = ef["location_id"]
+
+        for r_i in range(1, sh.nrows):
+            doc_type = str(_cell(r_i, "Тип") or "").strip()
+            if doc_type in ("РКО", "ПКО"):
+                rko_count += 1
+                continue
+            if doc_type not in ("Ф-ра", "КИ", "ДИ"):
+                continue
+
+            partner = str(_cell(r_i, "Партньор") or "").strip() or "Неизвестен"
+            uic_val = str(_cell(r_i, "Булстат/ЕИК") or "").strip()
+            if uic_val.endswith(".0"):
+                uic_val = uic_val[:-2]
+            doc_num = str(_cell(r_i, "Документ") or "").strip()
+            if doc_num.endswith(".0"):
+                doc_num = doc_num[:-2]
+            doc_date = _format_xls_date(_cell(r_i, "Дата на документа", "Дата"), wb.datemode)
+            accounts = str(_cell(r_i, "Сметки") or "").strip()
+            debit_acc = _extract_primary_debit_account(accounts)
+            reason = str(_cell(r_i, "Основание") or "").strip()
+            note = str(_cell(r_i, "Забележка") or "").strip()
+
+            tot, net, vat = _parse_xls_amount_parts(_cell(r_i, "Сума*"), accounts)
+            note_low = note.lower()
+            has_cash_note = ("в брой" in note_low) and ("не е в брой" not in note_low)
+            has_cash_acc = bool(_re.search(r"(?:^|[\-;/%])(501|509)(?:$|[\-;/%])", accounts))
+            is_cash = has_cash_note or has_cash_acc
+            payment_label = "В брой" if is_cash else "По банка"
+
+            total_sum += tot
+            total_net += net
+            total_vat += vat
+            if is_cash:
+                cash_sum += tot
+            else:
+                bank_sum += tot
+
+            if doc_type == "КИ" or tot < 0:
+                ki_count += 1
+                ki_sum += tot
+            elif doc_type == "ДИ":
+                di_count += 1
+                di_sum += tot
+
+            acc_st = by_account.setdefault(debit_acc, {"account": debit_acc, "count": 0, "net": 0.0, "total": 0.0})
+            acc_st["count"] += 1
+            acc_st["net"] = round(acc_st["net"] + net, 2)
+            acc_st["total"] = round(acc_st["total"] + tot, 2)
+
+            is_new = bool(known_suppliers) and (partner.upper() not in known_suppliers)
+            if is_new:
+                np_e = new_partners.setdefault(partner, {"partner": partner, "account": debit_acc, "count": 0})
+                np_e["count"] += 1
+
+            is_shifted = False
+            dm = _re.match(r"^(\d{2})\.(\d{2})\.(\d{4})$", doc_date)
+            if dm and f"{dm.group(3)}-{dm.group(2)}" != file_ym:
+                is_shifted = True
+                shifted_docs.append({
+                    "partner": partner,
+                    "doc_type": doc_type,
+                    "doc_num": doc_num,
+                    "doc_date": doc_date,
+                    "total": round(tot, 2),
+                })
+
+            if is_cash and abs(tot) >= cash_limit_eur * 0.8:
+                cash_warnings.append({
+                    "partner": partner,
+                    "doc_num": doc_num,
+                    "doc_date": doc_date,
+                    "total": round(tot, 2),
+                    "over_limit": abs(tot) >= cash_limit_eur,
+                })
+
+            inv_norm = doc_num.lstrip("0") or doc_num
+            matched_doc = (
+                doc_by_loc_partner_num.get((ef_loc_id, partner.upper(), inv_norm))
+                or doc_by_loc_num.get((ef_loc_id, inv_norm))
+                or doc_by_loc_partner_date.get((ef_loc_id, partner.upper(), doc_date))
+            )
+            matched_doc_id = matched_doc[0] if matched_doc else None
+            matched_mime = matched_doc[1] if matched_doc else ""
+
+            rows_out.append({
+                "partner": partner,
+                "uic": uic_val,
+                "doc_type": doc_type,
+                "doc_num": doc_num,
+                "doc_date": doc_date,
+                "accounts": accounts,
+                "debit_account": debit_acc,
+                "net": round(net, 2),
+                "vat": round(vat, 2),
+                "total": round(tot, 2),
+                "payment": payment_label,
+                "is_cash": is_cash,
+                "reason": reason,
+                "location_name": ef["location_name"] or "",
+                "is_new_partner": is_new,
+                "is_shifted_period": is_shifted,
+                "doc_id": matched_doc_id,
+                "mime_type": matched_mime,
+            })
+
+    by_account_list = sorted(by_account.values(), key=lambda x: abs(x["total"]), reverse=True)
+    new_partners_list = list(new_partners.values())
+    top_invoices = sorted(rows_out, key=lambda x: abs(x["total"]), reverse=True)[:3]
+
+    return {
+        "period": target_period,
+        "available_periods": avail_periods,
+        "source_files": source_files,
+        "summary": {
+            "total_docs": len(rows_out),
+            "ki_count": ki_count,
+            "ki_sum": round(ki_sum, 2),
+            "di_count": di_count,
+            "di_sum": round(di_sum, 2),
+            "rko_count": rko_count,
+            "total_net": round(total_net, 2),
+            "total_vat": round(total_vat, 2),
+            "total_sum": round(total_sum, 2),
+            "cash_sum": round(cash_sum, 2),
+            "bank_sum": round(bank_sum, 2),
+        },
+        "by_account": by_account_list,
+        "new_partners": new_partners_list,
+        "shifted_docs": shifted_docs,
+        "cash_warnings": cash_warnings,
+        "top_invoices": top_invoices,
+        "rows": rows_out,
+    }
+
+
 # ----------------- Company AI Assistant & Support Tickets -----------------
 class AdminTicketReplyRequest(BaseModel):
     message: str

@@ -1005,6 +1005,19 @@
             </button>
           </div>
 
+          <!-- Sub-tabs inside Сверка: Списък фактури vs Контролен доклад и контировки -->
+          <div class="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3 text-xs">
+            <button id="counter-subtab-btn-list" type="button" onclick="switchCounterSubTab('list')" class="px-3.5 py-2 rounded-xl bg-indigo-600 text-white font-bold shadow transition-all">
+              📋 Списък фактури
+            </button>
+            <button id="counter-subtab-btn-report" type="button" onclick="switchCounterSubTab('report')" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition-all flex items-center gap-1.5">
+              <span>📊</span> Контролен доклад и контировки
+            </button>
+          </div>
+
+          <!-- SUB-TAB 1: EXISTING SUPPLIERS LIST -->
+          <div id="counter-subtab-list" class="space-y-4">
+
           <!-- KPI Summary + Live Paper Count Check -->
           <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5">
@@ -1075,6 +1088,31 @@
               Все още няма обработени фактури за сверка. След обработка на пратка, тук ще се появят всички доставчици с точния брой и номера на фактурите.
             </div>
           </div>
+          </div> <!-- END SUB-TAB 1 -->
+
+          <!-- SUB-TAB 2: LIVE CONTROL REPORT & ACCOUNT POSTINGS -->
+          <div id="counter-subtab-report" class="hidden space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <select id="report-period-filter" onchange="loadCompanyControlReport()" class="bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-2 outline-none font-mono">
+                  <option value="">Последен месец</option>
+                </select>
+                <select id="report-location-filter" onchange="loadCompanyControlReport()" class="bg-slate-950 border border-slate-700 text-white rounded-xl px-3 py-2 outline-none">
+                  <option value="">Всички обекти</option>
+                </select>
+                <button type="button" onclick="loadCompanyControlReport()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition-colors">
+                  ↻ Обнови
+                </button>
+              </div>
+              <span id="report-source-label" class="text-[11px] text-slate-400 font-mono truncate"></span>
+            </div>
+
+            <div id="control-report-body" class="space-y-4">
+              <div class="p-8 text-center text-xs text-slate-400 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
+                Зареждане на контролния доклад...
+              </div>
+            </div>
+          </div> <!-- END SUB-TAB 2 -->
         </div>
       </div>
 
@@ -3198,7 +3236,9 @@
               `<option value="${c.id}" ${c.id === STATE.companyId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
             ).join('');
           }
-          renderAccountantCompaniesSidebar();
+          const repPeriodSel = document.getElementById('report-period-filter');
+      if (repPeriodSel) repPeriodSel.value = '';
+      renderAccountantCompaniesSidebar();
         }
       } catch (e) {
         console.warn('Error loading companies list:', e);
@@ -3225,7 +3265,9 @@
         .then(d => {
           if (d && Array.isArray(d.companies)) {
             accountantCompanies = d.companies;
-            renderAccountantCompaniesSidebar();
+            const repPeriodSel = document.getElementById('report-period-filter');
+      if (repPeriodSel) repPeriodSel.value = '';
+      renderAccountantCompaniesSidebar();
           }
         })
         .catch(() => {});
@@ -3564,6 +3606,8 @@
       STATE.companyId = parseInt(compId, 10);
       const sel = document.getElementById('acc-company-select');
       if (sel) sel.value = String(STATE.companyId);
+      const repPeriodSel = document.getElementById('report-period-filter');
+      if (repPeriodSel) repPeriodSel.value = '';
       renderAccountantCompaniesSidebar();
       await loadCompanyDetails(true);
       await loadBatchData();
@@ -3574,6 +3618,9 @@
       } else if (accountantActiveTab === 'counter') {
         populateCounterLocationFilter();
         await loadCompanyCounter();
+        if (counterActiveSubTab === 'report') {
+          await loadCompanyControlReport();
+        }
       } else {
         refreshArchiveBadgeCount();
       }
@@ -4524,16 +4571,18 @@
     let counterSearchTimer = null;
 
     function populateCounterLocationFilter() {
-      const sel = document.getElementById('counter-location-filter');
-      if (!sel) return;
-      const prev = sel.value;
       const opts = ['<option value="">Всички обекти</option>'].concat(
-        (currentLocations || []).map(l => `<option value="${l.id}">${l.name}</option>`)
-      );
-      sel.innerHTML = opts.join('');
-      if (prev && (currentLocations || []).some(l => String(l.id) === String(prev))) {
-        sel.value = prev;
-      }
+        (currentLocations || []).map(l => `<option value="${l.id}">${_escAssistant(l.name)}</option>`)
+      ).join('');
+      ['counter-location-filter', 'report-location-filter'].forEach(selId => {
+        const sel = document.getElementById(selId);
+        if (!sel) return;
+        const prev = sel.value;
+        sel.innerHTML = opts;
+        if (prev && (currentLocations || []).some(l => String(l.id) === String(prev))) {
+          sel.value = prev;
+        }
+      });
     }
 
     let archiveCategoryFilter = 'all';
@@ -5889,6 +5938,277 @@
         deferredInstallPrompt = null;
       } else {
         alert('За да добавите иконка на екрана на телефона си:\n\n📱 На Android (Chrome):\n1. Цъкнете 3-те точки горе вдясно.\n2. Изберете "Инсталиране на приложението" (или "Добави към началния екран").\n\n🍎 На iPhone (Safari):\n1. Цъкнете бутона за споделяне (квадратчето със стрелка нагоре ⬆️ долу).\n2. Изберете "Към началния екран" (Add to Home Screen).');
+      }
+    }
+
+    // ========================================================
+    // LIVE CONTROL REPORT & ACCOUNT POSTINGS (Сверка -> Контролен доклад)
+    // ========================================================
+    let counterActiveSubTab = 'list';
+    let lastControlReportData = null;
+
+    function switchCounterSubTab(tab) {
+      counterActiveSubTab = (tab === 'report') ? 'report' : 'list';
+      const listEl = document.getElementById('counter-subtab-list');
+      const repEl = document.getElementById('counter-subtab-report');
+      const bList = document.getElementById('counter-subtab-btn-list');
+      const bRep = document.getElementById('counter-subtab-btn-report');
+      const isRep = counterActiveSubTab === 'report';
+      if (listEl) listEl.classList.toggle('hidden', isRep);
+      if (repEl) repEl.classList.toggle('hidden', !isRep);
+      if (bList) bList.className = isRep
+        ? 'px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition-all'
+        : 'px-3.5 py-2 rounded-xl bg-indigo-600 text-white font-bold shadow transition-all';
+      if (bRep) bRep.className = isRep
+        ? 'px-3.5 py-2 rounded-xl bg-indigo-600 text-white font-bold shadow transition-all flex items-center gap-1.5'
+        : 'px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold transition-all flex items-center gap-1.5';
+      if (isRep) {
+        populateCounterLocationFilter();
+        loadCompanyControlReport();
+      }
+    }
+
+    async function loadCompanyControlReport() {
+      const compId = STATE.companyId;
+      const bodyEl = document.getElementById('control-report-body');
+      const srcEl = document.getElementById('report-source-label');
+      const periodSel = document.getElementById('report-period-filter');
+      const locSel = document.getElementById('report-location-filter');
+      if (!compId || !bodyEl) return;
+
+      bodyEl.innerHTML = '<div class="p-8 text-center text-xs text-slate-400 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">⏳ Зареждане на контролния доклад...</div>';
+      const qs = new URLSearchParams();
+      if (periodSel && periodSel.value) qs.set('period', periodSel.value);
+      if (locSel && locSel.value) qs.set('location_id', locSel.value);
+
+      try {
+        const res = await fetch(`/api/companies/${compId}/control-report?${qs.toString()}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Грешка при зареждане на контролния доклад');
+        lastControlReportData = data;
+
+        // Populate period dropdown from available export months
+        if (periodSel && Array.isArray(data.available_periods)) {
+          const curPeriod = data.period || '';
+          periodSel.innerHTML = data.available_periods.length
+            ? data.available_periods.map(p => `<option value="${_escAssistant(p)}" ${p === curPeriod ? 'selected' : ''}>${_escAssistant(p)}</option>`).join('')
+            : '<option value="">Няма периоди</option>';
+        }
+
+        if (srcEl) {
+          const files = data.source_files || [];
+          srcEl.innerText = files.length
+            ? `📄 Източник: ${files.map(f => f.filename).join(', ')}`
+            : 'Няма генериран .xls за този период';
+        }
+
+        const rows = data.rows || [];
+        if (!rows.length) {
+          bodyEl.innerHTML = `
+            <div class="p-8 text-center text-xs text-slate-400 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800 space-y-1">
+              <p class="font-semibold text-slate-300">Все още няма отворен .xls файл с контировки за този период.</p>
+              <p>Щом обработим първата пратка за месеца, тук ще виждате на живо всяка фирма към коя сметка е заведена.</p>
+            </div>`;
+          return;
+        }
+
+        const s = data.summary || {};
+        const accPills = (data.by_account || []).map(a => `
+          <div class="px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-3 text-xs">
+            <span class="font-mono font-bold text-indigo-300">Сметка ${_escAssistant(a.account)}</span>
+            <span class="text-slate-400">${a.count} бр.</span>
+            <span class="font-mono font-bold text-emerald-400">${Number(a.total).toFixed(2)} €</span>
+          </div>
+        `).join('');
+
+        const newPartnersHtml = (data.new_partners && data.new_partners.length) ? `
+          <div class="p-3.5 rounded-2xl bg-amber-950/35 border border-amber-500/35 space-y-2">
+            <p class="text-xs font-bold text-amber-300">🆕 Нови доставчици за фирмата (${data.new_partners.length} бр.) — проверете сметката им:</p>
+            <div class="flex flex-wrap gap-1.5">
+              ${data.new_partners.map(np => `
+                <span class="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-amber-500/30 text-[11px] text-slate-200">
+                  <strong>${_escAssistant(np.partner)}</strong> → <span class="font-mono text-amber-300 font-bold">${_escAssistant(np.account)}</span>
+                </span>
+              `).join('')}
+            </div>
+          </div>` : '';
+
+        const shiftedHtml = (data.shifted_docs && data.shifted_docs.length) ? `
+          <div class="p-3.5 rounded-2xl bg-indigo-950/35 border border-indigo-500/35 space-y-1.5 text-xs">
+            <p class="font-bold text-indigo-300">📅 Включени от предходен/друг месец в ДДС период ${_escAssistant(data.period)} (${data.shifted_docs.length} бр.):</p>
+            ${data.shifted_docs.map(sd => `
+              <p class="text-slate-300 text-[11px]">• <strong>${_escAssistant(sd.partner)}</strong> | ${_escAssistant(sd.doc_type)} №${_escAssistant(sd.doc_num)} (дата ${_escAssistant(sd.doc_date)}) — <span class="font-mono font-bold">${Number(sd.total).toFixed(2)} €</span></p>
+            `).join('')}
+          </div>` : '';
+
+        const cashWarnHtml = (data.cash_warnings && data.cash_warnings.length) ? `
+          <div class="p-3.5 rounded-2xl bg-rose-950/35 border border-rose-500/40 space-y-1.5 text-xs">
+            <p class="font-bold text-rose-300">⚠️ ЗОБП контрол — плащания в брой близо до/над лимита:</p>
+            ${data.cash_warnings.map(cw => `
+              <p class="text-slate-200 text-[11px]">• <strong>${_escAssistant(cw.partner)}</strong> №${_escAssistant(cw.doc_num)} (${_escAssistant(cw.doc_date)}) — <span class="font-mono font-bold text-rose-300">${Number(cw.total).toFixed(2)} €</span></p>
+            `).join('')}
+          </div>` : '';
+
+        const topHtml = (data.top_invoices && data.top_invoices.length) ? `
+          <div class="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-1.5 text-xs">
+            <p class="font-bold text-slate-200">🏆 Топ 3 най-големи документа за периода:</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+              ${data.top_invoices.map(t => `
+                <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] space-y-0.5">
+                  <p class="font-bold text-white truncate">${_escAssistant(t.partner)}</p>
+                  <p class="text-slate-400 font-mono">${_escAssistant(t.doc_type)} №${_escAssistant(t.doc_num)} • ${_escAssistant(t.doc_date)}</p>
+                  <p class="font-mono font-bold text-emerald-400">${Number(t.total).toFixed(2)} € <span class="text-indigo-300 ml-1">(${_escAssistant(t.debit_account)})</span></p>
+                </div>
+              `).join('')}
+            </div>
+          </div>` : '';
+
+        bodyEl.innerHTML = `
+          <!-- KPI Strip -->
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+              <p class="text-[10px] text-slate-400">Документи (Ф-ра/КИ/ДИ)</p>
+              <p class="text-lg font-bold font-mono text-white mt-0.5">${s.total_docs || 0} бр.</p>
+              <p class="text-[10px] text-slate-400">КИ: ${s.ki_count || 0} (${Number(s.ki_sum || 0).toFixed(2)} €)</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+              <p class="text-[10px] text-slate-400">Данъчна основа</p>
+              <p class="text-lg font-bold font-mono text-slate-200 mt-0.5">${Number(s.total_net || 0).toFixed(2)} €</p>
+              <p class="text-[10px] text-slate-400">ДДС: ${Number(s.total_vat || 0).toFixed(2)} €</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-emerald-500/35">
+              <p class="text-[10px] text-emerald-300">ОБЩО С ДДС</p>
+              <p class="text-lg font-bold font-mono text-emerald-400 mt-0.5">${Number(s.total_sum || 0).toFixed(2)} €</p>
+              <p class="text-[10px] text-slate-400">РКО/ПКО: ${s.rko_count || 0} бр.</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+              <p class="text-[10px] text-slate-400">💵 В брой</p>
+              <p class="text-lg font-bold font-mono text-amber-300 mt-0.5">${Number(s.cash_sum || 0).toFixed(2)} €</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+              <p class="text-[10px] text-slate-400">🏦 По банка</p>
+              <p class="text-lg font-bold font-mono text-indigo-300 mt-0.5">${Number(s.bank_sum || 0).toFixed(2)} €</p>
+            </div>
+          </div>
+
+          <!-- Account Breakdown -->
+          <div class="space-y-2">
+            <p class="text-xs font-bold text-slate-200">📊 Разбивка по счетоводни сметки:</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">${accPills}</div>
+          </div>
+
+          ${newPartnersHtml}
+          ${shiftedHtml}
+          ${cashWarnHtml}
+          ${topHtml}
+
+          <!-- Live Postings Table -->
+          <div class="space-y-2.5 pt-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-xs font-bold text-white">📑 Предварителни контировки по фирми (${rows.length} реда)</p>
+              <input type="text" id="control-report-search" oninput="filterControlReportRows()" placeholder="🔍 Филтрирай по доставчик, сметка (напр. 3041) или №..." class="w-full sm:w-72 bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-1.5 text-xs text-white outline-none" />
+            </div>
+            <div class="overflow-x-auto rounded-2xl border border-slate-800">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead class="bg-slate-950 text-[11px] text-slate-400 uppercase">
+                  <tr>
+                    <th class="px-3 py-2.5">Доставчик</th>
+                    <th class="px-3 py-2.5">Документ</th>
+                    <th class="px-3 py-2.5">Дата</th>
+                    <th class="px-3 py-2.5">Сметка</th>
+                    <th class="px-3 py-2.5">Плащане</th>
+                    <th class="px-3 py-2.5 text-right">Сума с ДДС</th>
+                    <th class="px-3 py-2.5 text-right">Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="control-report-tbody" class="divide-y divide-slate-800/80 bg-slate-900/60"></tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        renderControlReportTableRows(rows);
+      } catch (e) {
+        bodyEl.innerHTML = `<div class="p-6 text-center text-xs text-rose-400 bg-slate-950/50 rounded-2xl border border-rose-500/30">${_escAssistant(e.message)}</div>`;
+      }
+    }
+
+    function filterControlReportRows() {
+      if (!lastControlReportData) return;
+      const q = (document.getElementById('control-report-search')?.value || '').trim().toLowerCase();
+      const rows = lastControlReportData.rows || [];
+      if (!q) {
+        renderControlReportTableRows(rows);
+        return;
+      }
+      const filtered = rows.filter(r =>
+        `${r.partner} ${r.doc_num} ${r.accounts} ${r.debit_account} ${r.doc_date} ${r.payment}`.toLowerCase().includes(q)
+      );
+      renderControlReportTableRows(filtered);
+    }
+
+    function renderControlReportTableRows(rows) {
+      const tbody = document.getElementById('control-report-tbody');
+      if (!tbody) return;
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Няма намерени редове по този филтър.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(r => {
+        const newTag = r.is_new_partner ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">🆕 Нов</span>' : '';
+        const shiftTag = r.is_shifted_period ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-bold" title="Датата е от друг месец">📅</span>' : '';
+        const amtCls = Number(r.total) < 0 ? 'text-rose-400' : 'text-emerald-400';
+        const payTag = r.is_cash ? '<span class="text-amber-300">💵 В брой</span>' : '<span class="text-indigo-300">🏦 Банка</span>';
+        const docLabel = `${r.partner} ${r.doc_type} №${r.doc_num}`;
+        const viewBtns = r.doc_id ? `
+          <button type="button" data-doc-id="${r.doc_id}" data-doc-label="${_escAssistant(docLabel)}" data-doc-mime="${_escAssistant(r.mime_type || '')}" onclick="openDocPreview(Number(this.dataset.docId), this.dataset.docLabel, 0, 'Контролен доклад', this.dataset.docMime)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white border border-slate-700 text-[11px]" title="Преглед на фактурата">🔍</button>
+          <button type="button" data-doc-id="${r.doc_id}" data-doc-label="${_escAssistant(docLabel)}" data-doc-mime="${_escAssistant(r.mime_type || '')}" onclick="printDocumentById(Number(this.dataset.docId), this.dataset.docLabel, this.dataset.docMime, 0)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white border border-slate-700 text-[11px]" title="Печат на фактурата">🖨️</button>
+        ` : '';
+        return `
+          <tr class="hover:bg-slate-800/40 transition-colors">
+            <td class="px-3 py-2 font-semibold text-white">${_escAssistant(r.partner)}${newTag}</td>
+            <td class="px-3 py-2 font-mono text-slate-300">${_escAssistant(r.doc_type)} №${_escAssistant(r.doc_num)}</td>
+            <td class="px-3 py-2 font-mono text-slate-300 whitespace-nowrap">${_escAssistant(r.doc_date)}${shiftTag}</td>
+            <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/35 font-mono font-bold">${_escAssistant(r.accounts || r.debit_account)}</span></td>
+            <td class="px-3 py-2 whitespace-nowrap text-[11px]">${payTag}</td>
+            <td class="px-3 py-2 text-right font-mono font-bold whitespace-nowrap ${amtCls}">${Number(r.total).toFixed(2)} €</td>
+            <td class="px-3 py-2 text-right whitespace-nowrap space-x-1">
+              ${viewBtns}
+              <button type="button" data-partner="${_escAssistant(r.partner)}" data-acc="${_escAssistant(r.debit_account)}" onclick="requestAccountChangeFromReport(this.dataset.partner, this.dataset.acc)" class="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold shadow transition-colors" title="Смени сметката на този доставчик занапред и заяви корекция">✏️ Смени</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function requestAccountChangeFromReport(partnerName, currentAcc) {
+      const compId = STATE.companyId;
+      if (!compId || !partnerName) return;
+      const newAcc = prompt(
+        `Смяна на счетоводна сметка за доставчик:\n${partnerName}\n\nТекуща сметка: ${currentAcc}\nВъведете новата сметка (напр. 602, 3041, 601/1):`,
+        currentAcc
+      );
+      if (!newAcc) return;
+      const cleanAcc = newAcc.trim();
+      if (!/^\d{3,4}(\/\d{1,2})?$/.test(cleanAcc)) {
+        alert('Моля, въведете валиден номер на сметка (напр. 602, 3041 или 602/1).');
+        return;
+      }
+      if (cleanAcc === currentAcc) return;
+
+      const period = (lastControlReportData && lastControlReportData.period) ? lastControlReportData.period : '';
+      const msg = `Фактурите от ${partnerName} занапред ги води по сметка ${cleanAcc} (беше по ${currentAcc}). Моля, обновете и отворения файл за период ${period}.`;
+      try {
+        const fd = new FormData();
+        fd.append('message', msg);
+        fd.append('category', 'change_account');
+        const res = await fetch(`/api/companies/${compId}/assistant/messages`, { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Грешка при изпращане на заявката');
+        refreshCompanyAssistantBadge(compId);
+        alert(`✅ Запаметено!\n\nДоставчик: ${partnerName}\nНова сметка: ${cleanAcc}\n\nПравилото е записано за фирмата занапред и е подадена заявка за обновяване на файла за ${period}.`);
+        loadCompanyControlReport();
+      } catch (e) {
+        alert(e.message || 'Възникна грешка при заявката за смяна на сметка.');
       }
     }
 

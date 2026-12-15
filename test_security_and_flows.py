@@ -776,6 +776,63 @@ def run_all_tests():
           and r_doc_search.json().get("created_new_ticket") is False,
           r_doc_search.text[:250])
 
+    # ------------------------------------------------------------------
+    # 14. LIVE CONTROL REPORT & ACCOUNT POSTINGS (from Open .xls) + RBAC
+    # ------------------------------------------------------------------
+    print("\n[14] Жив Контролен доклад и контировки от отворения .xls + RBAC")
+    _chk403("Служител -> /api/companies/{compA}/control-report -> 403", c_emp_a.get(f"/api/companies/{comp_a_id}/control-report"))
+    _chk403("Счетоводител Б -> control-report на Фирма А -> 403", c_b.get(f"/api/companies/{comp_a_id}/control-report"))
+
+    # Генерираме истински Microinvest .xls за Фирма А (2026-12) и го качваме
+    import engine as _eng
+    cr_xls_path = os.path.join(TMP_DIR, "OPEN_Pokupki_control_test.xls")
+    _eng.save_as_model_xls([
+        {
+            "Сума*": "120.00", "Сметки": "3041%-401", "Дата": "10.12.2026",
+            "Партньор": "НОВ ДОСТАВЧИК ООД", "Булстат/ЕИК": "131333961", "ДДС Номер": "BG131333961",
+            "IBAN": "", "Документ": "0000012345", "Тип": "Ф-ра", "Дата на документа": "10.12.2026",
+            "Основание": "Покупка на стоки", "Забележка": "в брой",
+        },
+        {
+            "Сума*": "-2.81", "Сметки": "602%-401", "Дата": "26.11.2026",
+            "Партньор": "ТРИАДА МАРКЕТ ЕООД", "Булстат/ЕИК": "131333961", "ДДС Номер": "BG131333961",
+            "IBAN": "", "Документ": "0000099887", "Тип": "КИ", "Дата на документа": "26.11.2026",
+            "Основание": "Кредитно известие", "Забележка": "по банка",
+        },
+    ], cr_xls_path)
+    with open(cr_xls_path, "rb") as _fp:
+        cr_bytes = _fp.read()
+    r_up_cr = c_admin.post(
+        "/api/admin/upload-monthly-result",
+        data={
+            "company_id": str(comp_a_id),
+            "location_id": str(loc_a_id),
+            "year": "2026",
+            "month": "12",
+            "expected_uic": "205551112",
+            "file_type": "purchase_xls",
+            "doc_count": "2",
+        },
+        files={"file": ("OPEN_Pokupki_205551112_O1_2026-12.xls", io.BytesIO(cr_bytes), "application/vnd.ms-excel")},
+    )
+    check("Админ качва истински отворен .xls за Контролен доклад -> 200", r_up_cr.status_code == 200, r_up_cr.text[:200])
+
+    r_cr = c_a.get(f"/api/companies/{comp_a_id}/control-report?period=2026-12")
+    check("Счетоводител А чете Жив Контролен доклад -> 200", r_cr.status_code == 200, r_cr.text[:200])
+    cr_j = r_cr.json()
+    check("Докладът разчита точно 2 документа (1 Ф-ра + 1 КИ) и 2 сметки (3041, 602)",
+          cr_j["summary"]["total_docs"] == 2
+          and cr_j["summary"]["ki_count"] == 1
+          and {a["account"] for a in cr_j["by_account"]} == {"3041", "602"},
+          f"got {cr_j.get('summary')} / {cr_j.get('by_account')}")
+    check("Докладът маркира прехвърленото КИ от 26.11.2026 (shifted_docs) и свързва doc_id",
+          len(cr_j.get("shifted_docs", [])) == 1
+          and any(r.get("doc_id") == doc_a_id for r in cr_j.get("rows", [])),
+          f"shifted={cr_j.get('shifted_docs')}")
+    check("Докладът открива новия доставчик 'НОВ ДОСТАВЧИК ООД'",
+          any(np["partner"] == "НОВ ДОСТАВЧИК ООД" for np in cr_j.get("new_partners", [])),
+          f"new_partners={cr_j.get('new_partners')}")
+
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")
     print("=" * 72)

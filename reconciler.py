@@ -278,35 +278,41 @@ def generate_control_report(
     for r in inv_only:
         s = _parse_amount(r.get("Сума*"))
         total_sum += s
+        raw_acc = str(r.get("Сметки", "")).strip()
+        has_vat = ("%" in raw_acc) or ("453" in raw_acc)
         if "_net" in r and "_vat" in r:
             net_v = _parse_amount(r["_net"])
             vat_v = _parse_amount(r["_vat"])
         else:
             raw_s = str(r.get("Сума*", ""))
             if ";" in raw_s:
-                parts = [re.sub(r"\(.*?\)", "", p).strip() for p in raw_s.split(";")]
-                if len(parts) >= 2:
-                    net_v = _parse_amount(parts[0])
-                    vat_v = _parse_amount(parts[1])
+                parts = [_parse_amount(re.sub(r"\(.*?\)", "", p).strip()) for p in raw_s.split(";") if p.strip()]
+                if len(parts) >= 2 and has_vat:
+                    vat_v = round(parts[-1], 2)
+                    net_v = round(sum(parts) - vat_v, 2)
                 else:
-                    net_v = round(s / 1.20, 2)
-                    vat_v = round(s - net_v, 2)
-            else:
+                    net_v = round(sum(parts), 2)
+                    vat_v = 0.0
+            elif has_vat:
                 net_v = round(s / 1.20, 2)
                 vat_v = round(s - net_v, 2)
+            else:
+                net_v = round(s, 2)
+                vat_v = 0.0
         total_net += net_v
         total_vat += vat_v
 
         note_low = str(r.get("Забележка", "")).lower()
-        is_cash = (r.get("_payment") == "cash" or "в брой" in note_low)
+        is_cash = (r.get("_payment") == "cash" or ("в брой" in note_low and "не е в брой" not in note_low))
         if is_cash:
             cash_sum += s
         else:
             bank_sum += s
 
-        # Счетоводна сметка (извличаме дебитната част преди "-" или "%")
-        raw_acc = str(r.get("Сметки", "")).strip()
-        debit_acc = raw_acc.split("-")[0].replace("%", "").strip() if raw_acc else "Неуточнена"
+        # Счетоводна сметка (основната дебитна сметка без 453/* и без '%')
+        debit_parts = [p.replace("%", "").strip() for p in raw_acc.split("-")[0].split(";") if p.strip()]
+        non_vat_parts = [p for p in debit_parts if not p.startswith("453")]
+        debit_acc = non_vat_parts[0] if non_vat_parts else (debit_parts[0] if debit_parts else "Неуточнена")
         acc_entry = by_account.setdefault(debit_acc, {"count": 0, "net": 0.0, "total": 0.0})
         acc_entry["count"] += 1
         acc_entry["net"] += net_v
