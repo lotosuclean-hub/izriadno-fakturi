@@ -3020,7 +3020,9 @@ def get_company_control_report(
     avail_periods = [f"{r['year']}-{int(r['month']):02d}" for r in c.fetchall()]
 
     target_period = (period or "").strip()
-    if (not target_period or (avail_periods and target_period not in avail_periods)) and avail_periods:
+    if not avail_periods:
+        target_period = ""
+    elif not target_period or target_period not in avail_periods:
         target_period = avail_periods[0]
 
     target_year = None
@@ -3157,8 +3159,8 @@ def get_company_control_report(
                 d_part, c_part = acc_str.split("-", 1)
                 d_clean = d_part.replace("%", "").strip()
                 c_clean = c_part.replace("%", "").strip()
-                if d_clean.startswith("401") and _re.match(r"^(501|509|503)(?:$|[/;])", c_clean):
-                    return True, bool(_re.match(r"^(501|509)(?:$|[/;])", c_clean))
+                if d_clean.startswith("401") and _re.match(r"^(501|509|503)\d?(?:$|[/;])", c_clean):
+                    return True, bool(_re.match(r"^(501|509)\d?(?:$|[/;])", c_clean))
             return False, False
 
         # Pass 1: Събираме всички редове за плащане в брой (РКО/ПКО или 401-509/1, 401-501),
@@ -3205,7 +3207,7 @@ def get_company_control_report(
             note_low = note.lower()
             inv_norm = doc_num.lstrip("0") or doc_num
             has_cash_note = ("в брой" in note_low) and ("не е в брой" not in note_low)
-            has_cash_acc = bool(_re.search(r"(?:^|[\-;/%])(501|509)(?:$|[\-;/%])", accounts))
+            has_cash_acc = bool(_re.search(r"(?:^|[\-;/%])(501|509)\d?(?:$|[\-;/%])", accounts))
             is_cash = ((partner.upper(), inv_norm) in cash_paid_keys) or has_cash_note or has_cash_acc
             payment_label = "В брой" if is_cash else "По банка"
 
