@@ -2886,7 +2886,8 @@ def _extract_primary_debit_account(accounts_str: str) -> str:
     if not raw:
         return "Неуточнена"
     debit_side = raw.split("-")[0]
-    parts = [p.replace("%", "").strip() for p in debit_side.split(";") if p.strip()]
+    parts = [p.replace("%", "").strip() for p in debit_side.split(";")]
+    parts = [p for p in parts if p]
     non_vat = [p for p in parts if not p.startswith("453")]
     return (non_vat[0] if non_vat else (parts[0] if parts else "Неуточнена"))
 

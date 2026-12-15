@@ -290,6 +290,9 @@ def generate_control_report(
                 if len(parts) >= 2 and has_vat:
                     vat_v = round(parts[-1], 2)
                     net_v = round(sum(parts) - vat_v, 2)
+                elif len(parts) == 1 and has_vat:
+                    net_v = round(parts[0] / 1.20, 2)
+                    vat_v = round(parts[0] - net_v, 2)
                 else:
                     net_v = round(sum(parts), 2)
                     vat_v = 0.0
@@ -303,7 +306,8 @@ def generate_control_report(
         total_vat += vat_v
 
         note_low = str(r.get("Забележка", "")).lower()
-        is_cash = (r.get("_payment") == "cash" or ("в брой" in note_low and "не е в брой" not in note_low))
+        has_cash_acc = bool(re.search(r"(?:^|[\-;/%])(501|509)(?:$|[\-;/%])", raw_acc))
+        is_cash = (r.get("_payment") == "cash" or ("в брой" in note_low and "не е в брой" not in note_low) or has_cash_acc)
         if is_cash:
             cash_sum += s
         else:
