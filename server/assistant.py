@@ -66,6 +66,13 @@ ASSISTANT_SYSTEM_PROMPT = """Ти си „Помощник“ — официал
    - Добави на нов ред в самия край (с точно име на доставчика и валиден номер на сметка):
      [LEARN_RULE: ИМЕ НА ДОСТАВЧИК | НОМЕР_СМЕТКА]
    - Ако иска и корекция на вече генерирания файл за текущия месец, добави и [NEEDS_TICKET].
+
+КЛИКАЕМИ БУТОНИ ЗА ДОКУМЕНТИ И ФАЙЛОВЕ (ИЗПОЛЗВАЙ САМО РЕАЛНИ ID-ТА ОТ КОНТЕКСТА ПО-ДОЛУ):
+- Когато посочваш конкретна фактура/документ от контекста (маркиран с DOC_ID=...), можеш да добавиш бутон за директен преглед във формат:
+  [[DOC:123|Име на партньор №номер]]
+- Когато посочваш конкретен готов .xls файл (маркиран с EXP_ID=...), можеш да добавиш бутон за изтегляне във формат:
+  [[EXP:45|име_на_файл.xls]]
+- НИКОГА не измисляй ID-та — ползвай само точните числа от предоставения контекст!
 """
 
 
@@ -90,8 +97,8 @@ def _search_company_documents(c, company_id: int, user_message: str, limit: int 
 
     # Зареждаме метаданните на документите само за тази фирма (без BLOB file_data -> супер бързо!)
     c.execute("""
-        SELECT detected_partner, detected_invoice_num, detected_date, detected_amount,
-               accounting_period, doc_category, archived_name, is_archived
+        SELECT id, detected_partner, detected_invoice_num, detected_date, detected_amount,
+               accounting_period, doc_category, archived_name, is_archived, mime_type
         FROM documents
         WHERE company_id = ? AND (detected_partner IS NOT NULL OR detected_invoice_num IS NOT NULL)
         ORDER BY id DESC
@@ -114,7 +121,12 @@ def _search_company_documents(c, company_id: int, user_message: str, limit: int 
     return [item[1] for item in scored[:limit]]
 
 
-def build_company_assistant_context(conn, company_id: int, user: dict, user_message: str = "") -> Tuple[dict, str]:
+def _clean_token_label(text: str, max_len: int = 60) -> str:
+    s = re.sub(r"[\|\[\]\r\n]+", " ", str(text or "")).strip()
+    return (s[:max_len] or "Документ")
+
+
+def build_company_assistant_context(conn, company_id: int, user: dict, user_message: str = "") -> Tuple[dict, str, dict]:
     """Събира безопасен счетоводен контекст за избраната фирма (без PIN-ове и пароли)."""
     c = conn.cursor()
     c.execute("""
@@ -125,7 +137,7 @@ def build_company_assistant_context(conn, company_id: int, user: dict, user_mess
     """, (company_id,))
     comp = c.fetchone()
     if not comp:
-        return {}, ""
+        return {}, "", {"matched_docs": [], "recent_exports": []}
 
     acc_software = user.get("accounting_software") or "Microinvest Делта Pro"
     if comp["accountant_user_id"]:
@@ -143,24 +155,24 @@ def build_company_assistant_context(conn, company_id: int, user: dict, user_mess
     locs = c.fetchall()
 
     c.execute("""
-        SELECT ef.filename, ef.file_type, ef.doc_count, ef.created_at, b.year, b.month
+        SELECT ef.id, ef.filename, ef.file_type, ef.doc_count, ef.created_at, b.year, b.month
         FROM export_files ef
         JOIN batches b ON ef.batch_id = b.id
         WHERE b.company_id = ?
         ORDER BY ef.id DESC
-        LIMIT 5
+        LIMIT 8
     """, (company_id,))
-    exports = c.fetchall()
+    exports = [dict(r) for r in c.fetchall()]
 
     c.execute("""
-        SELECT detected_partner, detected_invoice_num, detected_date, detected_amount,
-               accounting_period, doc_category
+        SELECT id, detected_partner, detected_invoice_num, detected_date, detected_amount,
+               accounting_period, doc_category, archived_name
         FROM documents
         WHERE company_id = ? AND detected_partner IS NOT NULL
         ORDER BY id DESC
         LIMIT 10
     """, (company_id,))
-    docs = c.fetchall()
+    docs = [dict(r) for r in c.fetchall()]
 
     suppliers_map = {}
     if comp["partner_rules_json"]:
@@ -186,11 +198,11 @@ def build_company_assistant_context(conn, company_id: int, user: dict, user_mess
             )
         lines.append("Обекти: " + "; ".join(loc_parts))
     if exports:
-        exp_parts = [f"{e['filename']} ({e['year']}-{int(e['month']):02d}, {e['doc_count']} док.)" for e in exports]
-        lines.append("Последни генерирани файлове: " + ", ".join(exp_parts))
+        exp_parts = [f"EXP_ID={e['id']} | {e['filename']} ({e['year']}-{int(e['month']):02d}, {e['doc_count']} док.)" for e in exports]
+        lines.append("Последни генерирани файлове: " + "; ".join(exp_parts))
     if docs:
         doc_parts = [
-            f"{d['detected_partner']} №{d['detected_invoice_num'] or '-'} / {d['detected_date'] or '-'} / {d['detected_amount'] or 0:.2f} € (отчетен период: {d['accounting_period'] or '-'})"
+            f"DOC_ID={d['id']} | {d['detected_partner']} №{d['detected_invoice_num'] or '-'} / {d['detected_date'] or '-'} / {(d['detected_amount'] or 0):.2f} € (отчетен период: {d['accounting_period'] or '-'})"
             for d in docs
         ]
         lines.append("Последни обработени фактури: " + " | ".join(doc_parts))
@@ -198,7 +210,7 @@ def build_company_assistant_context(conn, company_id: int, user: dict, user_mess
     matched_docs = _search_company_documents(c, company_id, user_message, limit=15)
     if matched_docs:
         m_parts = [
-            f"{d['detected_partner'] or '-'} №{d['detected_invoice_num'] or '-'} | дата: {d['detected_date'] or '-'} | "
+            f"DOC_ID={d['id']} | {d['detected_partner'] or '-'} №{d['detected_invoice_num'] or '-'} | дата: {d['detected_date'] or '-'} | "
             f"сума: {(d['detected_amount'] or 0):.2f} € | отчетен ДДС период: {d['accounting_period'] or '-'} | файл: {d['archived_name'] or '-'}"
             for d in matched_docs
         ]
@@ -214,7 +226,12 @@ def build_company_assistant_context(conn, company_id: int, user: dict, user_mess
                 sample_rules.append(f"{k} -> {v}")
         lines.append(f"Запаметени правила за доставчици ({len(suppliers_map)} общо): " + ", ".join(sample_rules))
 
-    return dict(comp), "\n".join(lines)
+    return dict(comp), "\n".join(lines), {
+        "matched_docs": matched_docs,
+        "recent_exports": exports,
+        "allowed_doc_ids": {int(d["id"]) for d in (docs + matched_docs) if d.get("id") is not None},
+        "allowed_exp_ids": {int(e["id"]) for e in exports if e.get("id") is not None},
+    }
 
 
 def _extract_tags_and_clean(reply_text: str) -> Tuple[str, bool, List[Tuple[str, str]]]:
@@ -313,6 +330,114 @@ def _detect_architecture_probe(text: str) -> bool:
     return any(re.search(p, low) for p in patterns)
 
 
+_SEARCH_INTENT_RE = re.compile(
+    r"\b(намер|покаж|търс|потърс|къде\s+е|къде\s+са|дай\s+ми|извад|изтегл|виж|преглед|отвор)",
+    flags=re.IGNORECASE,
+)
+_ACTION_OR_ERROR_RE = re.compile(
+    r"\b(грешк|смен|промен|премест|коригир|корекц|занапред|изтри|махн|проблем|не\s+работи|не\s+импортира)",
+    flags=re.IGNORECASE,
+)
+_EXPORT_SEARCH_RE = re.compile(
+    r"\b(xls|xlsx|ексел|excel|файл\s+за\s+импорт|импорт\s+файл|микроинвест|делта|покупки|продажби|експорт)",
+    flags=re.IGNORECASE,
+)
+
+
+def _sanitize_emitted_links(text: str, search_data: Optional[dict]) -> str:
+    """Defense-in-depth: оставя само [[DOC:id|...]] и [[EXP:id|...]] с реални ID-та от текущата фирма."""
+    if not search_data:
+        return re.sub(r"\[\[(?:DOC|EXP):\d+\|([^\]]+)\]\]", r"\1", text)
+    allowed_docs = set(search_data.get("allowed_doc_ids") or ())
+    allowed_exps = set(search_data.get("allowed_exp_ids") or ())
+
+    def _chk_doc(m):
+        return m.group(0) if int(m.group(1)) in allowed_docs else m.group(2)
+
+    def _chk_exp(m):
+        return m.group(0) if int(m.group(1)) in allowed_exps else m.group(2)
+
+    out = re.sub(r"\[\[DOC:(\d+)\|([^\]]+)\]\]", _chk_doc, text)
+    out = re.sub(r"\[\[EXP:(\d+)\|([^\]]+)\]\]", _chk_exp, out)
+    return out
+
+
+def _try_local_search_answer(
+    user_message: str,
+    category: str,
+    search_data: Optional[dict],
+    has_image: bool,
+) -> Optional[str]:
+    """
+    Бърз 0-токенов локален парсър за търсене на фактури/кредитни/готови .xls файлове.
+    Връща готов отговор с кликаеми [[DOC:...]] / [[EXP:...]] бутони или None (ако трябва AI разговор).
+    """
+    if has_image or category in TICKET_REQUIRED_CATEGORIES or not search_data:
+        return None
+    msg = (user_message or "").strip()
+    if not msg or _ACTION_OR_ERROR_RE.search(msg):
+        return None
+    if not _SEARCH_INTENT_RE.search(msg):
+        return None
+
+    low = msg.lower()
+    matched_docs = list(search_data.get("matched_docs") or [])
+    recent_exports = list(search_data.get("recent_exports") or [])
+
+    # 1. Търсене на готов .xls файл за импорт (с приоритет, дори ако потребителят е написал период като 2026-12)
+    if _EXPORT_SEARCH_RE.search(low) and recent_exports:
+        period_m = re.search(r"\b(20\d{2}-\d{2})\b", low)
+        exps_to_show = recent_exports
+        if period_m:
+            ym = period_m.group(1)
+            filtered = [e for e in recent_exports if f"{e['year']}-{int(e['month']):02d}" == ym]
+            if filtered:
+                exps_to_show = filtered
+        lines = ["📂 Намерени готови файлове за импорт за фирмата:"]
+        for exp in exps_to_show[:5]:
+            lbl = _clean_token_label(exp.get("filename") or f"export_{exp['id']}.xls")
+            lines.append(
+                f"• {exp['year']}-{int(exp['month']):02d} ({exp.get('doc_count') or 0} док.) — [[EXP:{exp['id']}|{lbl}]]"
+            )
+        return "\n".join(lines)
+
+    # 2. Търсене на фактури / кредитни известия в Дигиталния Архив
+    if matched_docs:
+        wants_credit = ("кредитн" in low) or bool(re.search(r"\bки\b", low))
+        if wants_credit:
+            credit_only = [d for d in matched_docs if (d.get("detected_amount") or 0) < 0]
+            if credit_only:
+                matched_docs = credit_only
+
+        shown = matched_docs[:8]
+        header = (
+            f"🔎 Намерих {len(matched_docs)} съвпадения в архива на фирмата:"
+            if len(matched_docs) > 1
+            else "🔎 Намерих документа в архива на фирмата:"
+        )
+        lines = [header]
+        for d in shown:
+            partner = d.get("detected_partner") or "Документ"
+            inv_no = d.get("detected_invoice_num") or "-"
+            dt = d.get("detected_date") or "-"
+            amt = d.get("detected_amount")
+            amt_str = f"{float(amt):.2f} €" if amt is not None else "-"
+            period = d.get("accounting_period") or "-"
+            doc_kind = "КИ" if (amt is not None and float(amt) < 0) else "Ф-ра"
+            is_pdf = ("pdf" in str(d.get("mime_type") or "").lower()) or str(d.get("archived_name") or "").lower().endswith(".pdf")
+            pdf_tag = " (PDF)" if is_pdf else ""
+            lbl = _clean_token_label(f"{partner} {doc_kind} №{inv_no} ({amt_str}){pdf_tag}")
+            lines.append(
+                f"• {partner} | {doc_kind} №{inv_no} | дата: {dt} | сума: {amt_str} | ДДС период: {period}\n"
+                f"  [[DOC:{d['id']}|{lbl}]]"
+            )
+        if len(matched_docs) > len(shown):
+            lines.append(f"*(Показани са първите {len(shown)} от {len(matched_docs)} съвпадения. Уточнете номер или дата за по-тясно търсене.)*")
+        return "\n".join(lines)
+
+    return None
+
+
 def generate_assistant_reply(
     company_context: str,
     history: List[dict],
@@ -320,6 +445,7 @@ def generate_assistant_reply(
     category: str,
     image_bytes: Optional[bytes] = None,
     image_mime: Optional[str] = None,
+    search_data: Optional[dict] = None,
 ) -> Tuple[str, bool, List[Tuple[str, str]], bool]:
     """
     Връща: (reply_text, needs_ticket, learned_rules, used_ai)
@@ -332,6 +458,16 @@ def generate_assistant_reply(
             [],
             False,
         )
+
+    # Бърз 0-токенов локален парсър за търсене на документи / .xls файлове (100% детерминиран)
+    local_search_reply = _try_local_search_answer(
+        user_message=user_message,
+        category=category,
+        search_data=search_data,
+        has_image=bool(image_bytes),
+    )
+    if local_search_reply:
+        return local_search_reply, False, [], False
 
     api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     disable_ai = (os.environ.get("ASSISTANT_DISABLE_GEMINI") or "").strip().lower() in ("1", "true", "yes")
@@ -397,6 +533,7 @@ def generate_assistant_reply(
             raw_text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
             if raw_text:
                 cleaned, needs_ticket, learned_rules = _extract_tags_and_clean(raw_text)
+                cleaned = _sanitize_emitted_links(cleaned, search_data)
                 if category in TICKET_REQUIRED_CATEGORIES or image_bytes:
                     needs_ticket = True
                 return cleaned, needs_ticket, learned_rules, True

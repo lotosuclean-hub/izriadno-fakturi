@@ -3025,7 +3025,7 @@ async def post_company_assistant_message(
     """, (company_id,))
     history = list(reversed([dict(r) for r in c.fetchall()]))
 
-    comp_info, comp_ctx = build_company_assistant_context(conn, company_id, user, user_message=msg_text)
+    comp_info, comp_ctx, search_data = build_company_assistant_context(conn, company_id, user, user_message=msg_text)
     now_str = now_bg_str()
 
     # Check if there's already an open ticket for this company
@@ -3062,6 +3062,7 @@ async def post_company_assistant_message(
         cat,
         image_bytes,
         image_mime,
+        search_data,
     )
 
     conn = get_connection()

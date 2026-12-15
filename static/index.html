@@ -5854,6 +5854,30 @@
       }
     }
 
+    function openAssistantDocPreview(docId, label) {
+      if (!docId) return;
+      const safeLabel = String(label || `Документ #${docId}`);
+      const lowLbl = safeLabel.toLowerCase();
+      const isPdf = lowLbl.includes('.pdf') || lowLbl.includes('(pdf)');
+      if (typeof openDocPreview === 'function') {
+        openDocPreview(docId, safeLabel, 0, 'Дигитален Архив', isPdf ? 'application/pdf' : 'image/jpeg');
+      } else {
+        window.open(`/api/documents/${docId}/view`, '_blank', 'noopener');
+      }
+    }
+
+    function _formatAssistantContentHtml(rawContent, isAccountantMsg) {
+      const escaped = _escAssistant(rawContent || '');
+      if (isAccountantMsg) return escaped;
+      return escaped
+        .replace(/\[\[DOC:(\d+)\|([^\]]+)\]\]/g, (_, id, label) => {
+          return `<button type="button" data-doc-id="${id}" data-doc-label="${label}" onclick="openAssistantDocPreview(Number(this.dataset.docId), this.dataset.docLabel)" class="inline-flex items-center gap-1.5 mt-1 mb-0.5 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold shadow transition-all active:scale-95"><span>👁️</span> Преглед: ${label}</button>`;
+        })
+        .replace(/\[\[EXP:(\d+)\|([^\]]+)\]\]/g, (_, id, label) => {
+          return `<a href="/api/exports/${id}/download" class="inline-flex items-center gap-1.5 mt-1 mb-0.5 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow transition-all active:scale-95"><span>⬇️</span> Изтегли: ${label}</a>`;
+        });
+    }
+
     function _renderAssistantMessagesHtml(messages, companyId, isAdminView = false, ticketId = null) {
       if (!messages || !messages.length) {
         return `
@@ -5896,7 +5920,7 @@
                 <span class="font-bold">${label}</span>
                 <span class="font-mono">${_escAssistant(timeStr)}</span>
               </div>
-              <div class="text-xs sm:text-[13px] whitespace-pre-wrap leading-relaxed">${_escAssistant(m.content)}</div>
+              <div class="text-xs sm:text-[13px] whitespace-pre-wrap leading-relaxed">${_formatAssistantContentHtml(m.content, isAcc)}</div>
               ${attHtml}
             </div>
           </div>

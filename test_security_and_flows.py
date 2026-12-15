@@ -742,6 +742,40 @@ def run_all_tests():
     r_st2 = c_a.get(f"/api/companies/{comp_a_id}/assistant/status").json()
     check("След отваряне на чата has_unread_reply става False", r_st2.get("has_unread_reply") is False)
 
+    # 0-token local search parser for exports & archive docs + clickable [[EXP:...]] / [[DOC:...]]
+    r_exp_search = c_a.post(
+        f"/api/companies/{comp_a_id}/assistant/messages",
+        data={"message": "Дай ми последния xls файл за импорт", "category": "general"},
+    )
+    check("Локално 0-токеново търсене на .xls връща 200 с кликаем [[EXP:...]] бутон и used_ai=False",
+          r_exp_search.status_code == 200
+          and r_exp_search.json().get("used_ai") is False
+          and "[[EXP:" in r_exp_search.json()["assistant_message"]["content"],
+          r_exp_search.text[:250])
+
+    # Archive a sample document for Company A with partner "ТРИАДА МАРКЕТ" and search it locally
+    c_admin.post(
+        f"/api/admin/documents/{doc_a_id}/archive",
+        json={
+            "detected_partner": "ТРИАДА МАРКЕТ ЕООД",
+            "detected_invoice_num": "0000099887",
+            "detected_date": "26.11.2026",
+            "detected_amount": -2.81,
+            "doc_category": "purchase",
+            "accounting_period": "2026-12",
+        },
+    )
+    r_doc_search = c_a.post(
+        f"/api/companies/{comp_a_id}/assistant/messages",
+        data={"message": "намери ми кредитно известие от триада маркет", "category": "general"},
+    )
+    check("Локално 0-токеново търсене на кредитно известие намира ТРИАДА МАРКЕТ с [[DOC:...]] бутон (без AI/тикет)",
+          r_doc_search.status_code == 200
+          and r_doc_search.json().get("used_ai") is False
+          and f"[[DOC:{doc_a_id}|" in r_doc_search.json()["assistant_message"]["content"]
+          and r_doc_search.json().get("created_new_ticket") is False,
+          r_doc_search.text[:250])
+
     print("\n" + "=" * 72)
     print(f"  РЕЗУЛТАТ: {PASSED} PASSED | {len(FAILED)} FAILED")
     print("=" * 72)
