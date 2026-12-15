@@ -155,14 +155,14 @@ def route_and_record_invoices(manifest: dict, rows: list, file_type: str = "purc
                     existing_rows = json.load(lf)
 
             existing_keys = {
-                (str(x.get("Булстат/ЕИК", "")).strip(), str(x.get("Документ", "")).strip())
+                (str(x.get("Булстат/ЕИК", "")).strip(), str(x.get("Документ", "")).strip(), str(x.get("Сметки", "")).strip())
                 for x in existing_rows
                 if x.get("Булстат/ЕИК") and x.get("Документ")
             }
 
             added_now = 0
             for nr in period_rows:
-                k = (str(nr.get("Булстат/ЕИК", "")).strip(), str(nr.get("Документ", "")).strip())
+                k = (str(nr.get("Булстат/ЕИК", "")).strip(), str(nr.get("Документ", "")).strip(), str(nr.get("Сметки", "")).strip())
                 if k[0] and k[1] and k in existing_keys:
                     continue
                 existing_rows.append(nr)
