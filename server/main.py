@@ -56,6 +56,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from .database import get_connection, hash_password, init_db
+from .assistant import (
+    ASSISTANT_DAILY_LIMIT,
+    ASSISTANT_MAX_IMAGE_BYTES,
+    ASSISTANT_ALLOWED_IMAGE_EXTS,
+    CATEGORY_LABELS,
+    build_company_assistant_context,
+    apply_learned_partner_rules,
+    generate_assistant_reply,
+)
 from .security import (
     set_session_cookie,
     clear_session_cookie,
@@ -2867,6 +2876,453 @@ def download_export_file(batch_id: int, file_type: str, user: dict = Depends(req
         filename=exp["filename"],
         media_type="application/vnd.ms-excel"
     )
+
+# ----------------- Company AI Assistant & Support Tickets -----------------
+class AdminTicketReplyRequest(BaseModel):
+    message: str
+    resolve: bool = True
+
+
+def _require_accountant_or_admin(user: dict):
+    if user.get("role") not in ("accountant", "admin"):
+        raise HTTPException(status_code=403, detail="Помощникът е достъпен само за счетоводители и администратори.")
+
+
+def _count_company_daily_messages(c, company_id: int) -> int:
+    today_start = now_bg().strftime("%Y-%m-%d 00:00:00")
+    c.execute("""
+        SELECT COUNT(*) as cnt
+        FROM support_messages
+        WHERE company_id = ? AND sender_role = 'accountant' AND created_at >= ?
+    """, (company_id, today_start))
+    row = c.fetchone()
+    return int(row["cnt"] if row else 0)
+
+
+@app.get("/api/companies/{company_id}/assistant/status")
+def get_company_assistant_status(company_id: int, user: dict = Depends(require_user)):
+    _require_accountant_or_admin(user)
+    conn = get_connection()
+    verify_company_access(user, company_id, conn)
+    c = conn.cursor()
+    c.execute("""
+        SELECT id, status, category, summary, has_unread_reply, updated_at, resolved_at
+        FROM support_tickets
+        WHERE company_id = ?
+        ORDER BY id DESC
+        LIMIT 1
+    """, (company_id,))
+    last_ticket = c.fetchone()
+    daily_used = _count_company_daily_messages(c, company_id)
+    conn.close()
+    return {
+        "has_open_ticket": bool(last_ticket and last_ticket["status"] == "open"),
+        "has_unread_reply": bool(last_ticket and last_ticket["has_unread_reply"]),
+        "last_ticket": dict(last_ticket) if last_ticket else None,
+        "daily_used": daily_used,
+        "daily_limit": ASSISTANT_DAILY_LIMIT,
+    }
+
+
+@app.get("/api/companies/{company_id}/assistant/messages")
+def get_company_assistant_messages(company_id: int, mark_read: int = 1, user: dict = Depends(require_user)):
+    _require_accountant_or_admin(user)
+    conn = get_connection()
+    verify_company_access(user, company_id, conn)
+    c = conn.cursor()
+
+    c.execute("""
+        SELECT id, company_id, ticket_id, sender_role, sender_name, category, content,
+               attachment_name, attachment_mime, created_at
+        FROM support_messages
+        WHERE company_id = ?
+        ORDER BY id ASC
+        LIMIT 150
+    """, (company_id,))
+    msgs = []
+    for r in c.fetchall():
+        d = dict(r)
+        d["has_attachment"] = bool(d.get("attachment_name"))
+        msgs.append(d)
+
+    c.execute("""
+        SELECT id, status, category, summary, has_unread_reply, created_at, updated_at, resolved_at
+        FROM support_tickets
+        WHERE company_id = ?
+        ORDER BY id DESC
+        LIMIT 1
+    """, (company_id,))
+    last_ticket = c.fetchone()
+
+    if mark_read and user.get("role") == "accountant":
+        c.execute("UPDATE support_tickets SET has_unread_reply = 0 WHERE company_id = ? AND has_unread_reply = 1", (company_id,))
+        conn.commit()
+
+    daily_used = _count_company_daily_messages(c, company_id)
+    conn.close()
+    return {
+        "messages": msgs,
+        "last_ticket": dict(last_ticket) if last_ticket else None,
+        "has_open_ticket": bool(last_ticket and last_ticket["status"] == "open"),
+        "daily_used": daily_used,
+        "daily_limit": ASSISTANT_DAILY_LIMIT,
+    }
+
+
+@app.post("/api/companies/{company_id}/assistant/messages")
+async def post_company_assistant_message(
+    company_id: int,
+    message: str = Form(...),
+    category: str = Form("general"),
+    screenshot: Optional[UploadFile] = File(None),
+    user: dict = Depends(require_user),
+):
+    _require_accountant_or_admin(user)
+    msg_text = (message or "").strip()
+    if not msg_text:
+        raise HTTPException(status_code=400, detail="Моля, въведете съобщение.")
+    if len(msg_text) > 3000:
+        raise HTTPException(status_code=400, detail="Съобщението е твърде дълго (максимум 3000 символа).")
+
+    cat = (category or "general").strip().lower()
+    if cat not in CATEGORY_LABELS:
+        cat = "general"
+
+    image_bytes = None
+    image_name = None
+    image_mime = None
+    if screenshot and screenshot.filename:
+        safe_img = _safe_basename(screenshot.filename, "screenshot.png")
+        ext = os.path.splitext(safe_img)[1].lower()
+        if ext not in ASSISTANT_ALLOWED_IMAGE_EXTS:
+            raise HTTPException(status_code=400, detail="Позволени са само снимки (.jpg, .jpeg, .png, .webp).")
+        image_bytes = await screenshot.read(ASSISTANT_MAX_IMAGE_BYTES + 1)
+        if len(image_bytes) > ASSISTANT_MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Скрийншотът е твърде голям (максимум 5 MB).")
+        image_name = safe_img
+        image_mime = screenshot.content_type or ("image/png" if ext == ".png" else "image/jpeg")
+
+    conn = get_connection()
+    verify_company_access(user, company_id, conn)
+    c = conn.cursor()
+
+    daily_used = _count_company_daily_messages(c, company_id)
+    if daily_used >= ASSISTANT_DAILY_LIMIT:
+        conn.close()
+        raise HTTPException(
+            status_code=429,
+            detail=f"Достигнат е дневният лимит от {ASSISTANT_DAILY_LIMIT} съобщения за тази фирма. Опитайте отново утре.",
+        )
+
+    # Fetch recent history for conversational memory
+    c.execute("""
+        SELECT sender_role, content
+        FROM support_messages
+        WHERE company_id = ?
+        ORDER BY id DESC
+        LIMIT 10
+    """, (company_id,))
+    history = list(reversed([dict(r) for r in c.fetchall()]))
+
+    comp_info, comp_ctx = build_company_assistant_context(conn, company_id, user)
+    now_str = now_bg_str()
+
+    # Check if there's already an open ticket for this company
+    c.execute("""
+        SELECT id, status, category, summary
+        FROM support_tickets
+        WHERE company_id = ? AND status = 'open'
+        ORDER BY id DESC
+        LIMIT 1
+    """, (company_id,))
+    existing_open = c.fetchone()
+    ticket_id = existing_open["id"] if existing_open else None
+
+    # Save user's message first
+    sender_name = user.get("full_name") or user.get("username") or "Счетоводител"
+    c.execute("""
+        INSERT INTO support_messages (
+            company_id, ticket_id, sender_role, sender_name, category, content,
+            attachment_name, attachment_mime, attachment_data, created_at
+        )
+        VALUES (?, ?, 'accountant', ?, ?, ?, ?, ?, ?, ?)
+    """, (company_id, ticket_id, sender_name, cat, msg_text, image_name, image_mime, image_bytes, now_str))
+    user_msg_id = c.lastrowid
+
+    # Generate assistant reply (IP-protected, context-aware, multimodal)
+    reply_text, needs_ticket, learned_rules, used_ai = generate_assistant_reply(
+        company_context=comp_ctx,
+        history=history,
+        user_message=msg_text,
+        category=cat,
+        image_bytes=image_bytes,
+        image_mime=image_mime,
+    )
+
+    applied_rules = apply_learned_partner_rules(conn, company_id, learned_rules)
+
+    # Open or update ticket if needed
+    created_new_ticket = False
+    if needs_ticket:
+        summary_snippet = msg_text[:140] + ("…" if len(msg_text) > 140 else "")
+        if ticket_id:
+            c.execute("""
+                UPDATE support_tickets
+                SET category = ?, summary = ?, updated_at = ?
+                WHERE id = ?
+            """, (cat, summary_snippet, now_str, ticket_id))
+        else:
+            c.execute("""
+                INSERT INTO support_tickets (
+                    company_id, accountant_user_id, category, status, summary,
+                    has_unread_reply, created_at, updated_at
+                )
+                VALUES (?, ?, ?, 'open', ?, 0, ?, ?)
+            """, (company_id, user.get("id"), cat, summary_snippet, now_str, now_str))
+            ticket_id = c.lastrowid
+            created_new_ticket = True
+        c.execute("UPDATE support_messages SET ticket_id = ? WHERE id = ?", (ticket_id, user_msg_id))
+
+    # Save assistant reply
+    reply_time = now_bg_str()
+    c.execute("""
+        INSERT INTO support_messages (
+            company_id, ticket_id, sender_role, sender_name, category, content, created_at
+        )
+        VALUES (?, ?, 'assistant', 'Помощник СалдоПро', ?, ?, ?)
+    """, (company_id, ticket_id, cat, reply_text, reply_time))
+    assistant_msg_id = c.lastrowid
+
+    conn.commit()
+
+    # Fetch latest ticket snapshot for response
+    last_ticket = None
+    if ticket_id:
+        c.execute("""
+            SELECT id, status, category, summary, has_unread_reply, created_at, updated_at, resolved_at
+            FROM support_tickets WHERE id = ?
+        """, (ticket_id,))
+        lt = c.fetchone()
+        if lt:
+            last_ticket = dict(lt)
+    conn.close()
+
+    # Instant Telegram alert when a ticket is opened or updated with a new issue
+    if needs_ticket:
+        cat_label = CATEGORY_LABELS.get(cat, cat)
+        tg_lines = [
+            f"💬 НОВА ЗАЯВКА В САЛДОПРО (Тикет #{ticket_id})",
+            f"🏢 Фирма: {comp_info.get('name', '-')} (ЕИК {comp_info.get('uic', '-')})",
+            f"👤 От: {sender_name}",
+            f"🏷️ Тема: {cat_label}",
+            f"📝 Съобщение: {msg_text[:400]}",
+        ]
+        if image_name:
+            tg_lines.append(f"📎 Прикачен скрийншот: {image_name}")
+        if applied_rules:
+            tg_lines.append("📌 Запаметени правила: " + ", ".join(f"{p} -> {a}" for p, a in applied_rules))
+        notify_admin_telegram("\n".join(tg_lines))
+
+    return {
+        "success": True,
+        "user_message": {
+            "id": user_msg_id,
+            "company_id": company_id,
+            "ticket_id": ticket_id,
+            "sender_role": "accountant",
+            "sender_name": sender_name,
+            "category": cat,
+            "content": msg_text,
+            "attachment_name": image_name,
+            "has_attachment": bool(image_name),
+            "created_at": now_str,
+        },
+        "assistant_message": {
+            "id": assistant_msg_id,
+            "company_id": company_id,
+            "ticket_id": ticket_id,
+            "sender_role": "assistant",
+            "sender_name": "Помощник СалдоПро",
+            "category": cat,
+            "content": reply_text,
+            "has_attachment": False,
+            "created_at": reply_time,
+        },
+        "ticket": last_ticket,
+        "created_new_ticket": created_new_ticket,
+        "learned_rules": [{"partner": p, "account": a} for p, a in applied_rules],
+        "used_ai": used_ai,
+        "daily_used": daily_used + 1,
+        "daily_limit": ASSISTANT_DAILY_LIMIT,
+    }
+
+
+@app.get("/api/companies/{company_id}/assistant/attachments/{msg_id}")
+def get_company_assistant_attachment(company_id: int, msg_id: int, user: dict = Depends(require_user)):
+    _require_accountant_or_admin(user)
+    conn = get_connection()
+    verify_company_access(user, company_id, conn)
+    c = conn.cursor()
+    c.execute("""
+        SELECT attachment_name, attachment_mime, attachment_data
+        FROM support_messages
+        WHERE id = ? AND company_id = ?
+    """, (msg_id, company_id))
+    row = c.fetchone()
+    conn.close()
+    if not row or not row["attachment_data"]:
+        raise HTTPException(status_code=404, detail="Прикаченият файл не е намерен.")
+    return Response(
+        content=bytes(row["attachment_data"]),
+        media_type=row["attachment_mime"] or "image/png",
+        headers={"Content-Disposition": f'inline; filename="{_safe_basename(row["attachment_name"], "screenshot.png")}"'},
+    )
+
+
+@app.get("/api/admin/tickets")
+def admin_list_tickets(status_filter: str = "all", user: dict = Depends(require_admin)):
+    conn = get_connection()
+    c = conn.cursor()
+    if status_filter in ("open", "resolved"):
+        c.execute("""
+            SELECT t.id, t.company_id, t.accountant_user_id, t.category, t.status, t.summary,
+                   t.has_unread_reply, t.created_at, t.updated_at, t.resolved_at,
+                   comp.name as company_name, comp.uic as company_uic,
+                   u.full_name as accountant_name, u.username as accountant_username,
+                   u.accounting_software as accounting_software
+            FROM support_tickets t
+            JOIN companies comp ON t.company_id = comp.id
+            LEFT JOIN users u ON t.accountant_user_id = u.id
+            WHERE t.status = ?
+            ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC, t.id DESC
+            LIMIT 100
+        """, (status_filter,))
+    else:
+        c.execute("""
+            SELECT t.id, t.company_id, t.accountant_user_id, t.category, t.status, t.summary,
+                   t.has_unread_reply, t.created_at, t.updated_at, t.resolved_at,
+                   comp.name as company_name, comp.uic as company_uic,
+                   u.full_name as accountant_name, u.username as accountant_username,
+                   u.accounting_software as accounting_software
+            FROM support_tickets t
+            JOIN companies comp ON t.company_id = comp.id
+            LEFT JOIN users u ON t.accountant_user_id = u.id
+            ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END, t.updated_at DESC, t.id DESC
+            LIMIT 100
+        """)
+    rows = [dict(r) for r in c.fetchall()]
+    for r in rows:
+        c.execute("SELECT COUNT(*) as cnt FROM support_messages WHERE ticket_id = ? AND attachment_name IS NOT NULL", (r["id"],))
+        att = c.fetchone()
+        r["attachment_count"] = int(att["cnt"] if att else 0)
+        r["category_label"] = CATEGORY_LABELS.get(r["category"], r["category"])
+    open_count = sum(1 for r in rows if r["status"] == "open")
+    conn.close()
+    return {"tickets": rows, "open_count": open_count}
+
+
+@app.get("/api/admin/tickets/{ticket_id}")
+def admin_get_ticket_detail(ticket_id: int, user: dict = Depends(require_admin)):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT t.*, comp.name as company_name, comp.uic as company_uic,
+               u.full_name as accountant_name, u.username as accountant_username,
+               u.accounting_software as accounting_software
+        FROM support_tickets t
+        JOIN companies comp ON t.company_id = comp.id
+        LEFT JOIN users u ON t.accountant_user_id = u.id
+        WHERE t.id = ?
+    """, (ticket_id,))
+    ticket = c.fetchone()
+    if not ticket:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Тикетът не е намерен.")
+
+    c.execute("""
+        SELECT id, company_id, ticket_id, sender_role, sender_name, category, content,
+               attachment_name, attachment_mime, created_at
+        FROM support_messages
+        WHERE company_id = ?
+        ORDER BY id ASC
+        LIMIT 100
+    """, (ticket["company_id"],))
+    msgs = []
+    for r in c.fetchall():
+        d = dict(r)
+        d["has_attachment"] = bool(d.get("attachment_name"))
+        msgs.append(d)
+    conn.close()
+    t_dict = dict(ticket)
+    t_dict["category_label"] = CATEGORY_LABELS.get(t_dict["category"], t_dict["category"])
+    return {"ticket": t_dict, "messages": msgs}
+
+
+@app.get("/api/admin/tickets/{ticket_id}/attachments/{msg_id}")
+def admin_get_ticket_attachment(ticket_id: int, msg_id: int, user: dict = Depends(require_admin)):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT company_id FROM support_tickets WHERE id = ?", (ticket_id,))
+    t = c.fetchone()
+    if not t:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Тикетът не е намерен.")
+    c.execute("""
+        SELECT attachment_name, attachment_mime, attachment_data
+        FROM support_messages
+        WHERE id = ? AND company_id = ?
+    """, (msg_id, t["company_id"]))
+    row = c.fetchone()
+    conn.close()
+    if not row or not row["attachment_data"]:
+        raise HTTPException(status_code=404, detail="Прикаченият файл не е намерен.")
+    return Response(
+        content=bytes(row["attachment_data"]),
+        media_type=row["attachment_mime"] or "image/png",
+        headers={"Content-Disposition": f'inline; filename="{_safe_basename(row["attachment_name"], "screenshot.png")}"'},
+    )
+
+
+@app.post("/api/admin/tickets/{ticket_id}/reply")
+def admin_reply_ticket(ticket_id: int, req: AdminTicketReplyRequest, user: dict = Depends(require_admin)):
+    reply_msg = (req.message or "").strip()
+    if not reply_msg:
+        raise HTTPException(status_code=400, detail="Моля, въведете текст на отговора.")
+
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, company_id, category, status FROM support_tickets WHERE id = ?", (ticket_id,))
+    ticket = c.fetchone()
+    if not ticket:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Тикетът не е намерен.")
+
+    now_str = now_bg_str()
+    c.execute("""
+        INSERT INTO support_messages (
+            company_id, ticket_id, sender_role, sender_name, category, content, created_at
+        )
+        VALUES (?, ?, 'admin', 'Екип СалдоПро', ?, ?, ?)
+    """, (ticket["company_id"], ticket_id, ticket["category"], reply_msg, now_str))
+    msg_id = c.lastrowid
+
+    new_status = "resolved" if req.resolve else "open"
+    resolved_at = now_str if req.resolve else None
+    c.execute("""
+        UPDATE support_tickets
+        SET status = ?, has_unread_reply = 1, updated_at = ?, resolved_at = COALESCE(?, resolved_at)
+        WHERE id = ?
+    """, (new_status, now_str, resolved_at, ticket_id))
+    conn.commit()
+    conn.close()
+
+    return {
+        "success": True,
+        "message_id": msg_id,
+        "ticket_id": ticket_id,
+        "status": new_status,
+    }
+
 
 # ----------------- Serve Static Files (Frontend UI) -----------------
 @app.get("/")

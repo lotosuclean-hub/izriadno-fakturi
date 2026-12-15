@@ -272,6 +272,42 @@ def init_db():
         )
     """)
 
+    # 9. Support Tickets (Заявки от счетоводители към AI Помощник / Системен специалист)
+    c.execute(f"""
+        CREATE TABLE IF NOT EXISTS support_tickets (
+            id {id_pk},
+            company_id INTEGER NOT NULL,
+            accountant_user_id INTEGER,
+            category TEXT DEFAULT 'general',
+            status TEXT DEFAULT 'open',
+            summary TEXT,
+            has_unread_reply INTEGER DEFAULT 0,
+            created_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
+            updated_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
+            resolved_at {dt_type},
+            FOREIGN KEY (company_id) REFERENCES companies(id)
+        )
+    """)
+
+    # 10. Support Messages (История на чата в профила на фирмата + прикачени скрийншоти)
+    c.execute(f"""
+        CREATE TABLE IF NOT EXISTS support_messages (
+            id {id_pk},
+            company_id INTEGER NOT NULL,
+            ticket_id INTEGER,
+            sender_role TEXT NOT NULL,
+            sender_name TEXT,
+            category TEXT,
+            content TEXT NOT NULL,
+            attachment_name TEXT,
+            attachment_mime TEXT,
+            attachment_data {blob_type},
+            created_at {dt_type} DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (company_id) REFERENCES companies(id),
+            FOREIGN KEY (ticket_id) REFERENCES support_tickets(id)
+        )
+    """)
+
     # Safe migrations for existing databases (PostgreSQL & SQLite)
     if pg:
         c.execute("ALTER TABLE companies ADD COLUMN IF NOT EXISTS chart_of_accounts_json TEXT")

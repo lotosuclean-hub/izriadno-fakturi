@@ -267,10 +267,81 @@ def cmd_pull_daily(server: str):
     cmd_pull(server)
 
 
+def cmd_tickets(server: str, status_filter: str = "open"):
+    """Показва отворените (или всички) заявки от Помощник в СалдоПро."""
+    url = f"{server.rstrip('/')}/api/admin/tickets?status_filter={status_filter}"
+    req = urllib.request.Request(url, headers=admin_headers())
+    with urllib.request.urlopen(req, timeout=20) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    tickets = data.get("tickets", [])
+    if not tickets:
+        print("Няма отворени заявки от счетоводители.")
+        return
+    for t in tickets:
+        att = f" [📎 {t['attachment_count']} сн.]" if t.get("attachment_count") else ""
+        print(
+            f"[TICKET #{t['id']}] {t['status'].upper():8s} | {t['company_name']} (ЕИК {t['company_uic']}) | "
+            f"{t.get('category_label', t['category'])}{att}\n"
+            f"   От: {t.get('accountant_name') or t.get('accountant_username') or '-'} ({t.get('accounting_software') or '-'})\n"
+            f"   Резюме: {t.get('summary') or ''}\n"
+            f"   Обновен: {t.get('updated_at')}"
+        )
+
+
+def cmd_ticket_view(server: str, ticket_id: int):
+    """Показва пълния разговор за тикет и сваля прикачените скрийншоти в za obrabotka\\_tickets\\."""
+    url = f"{server.rstrip('/')}/api/admin/tickets/{ticket_id}"
+    req = urllib.request.Request(url, headers=admin_headers())
+    with urllib.request.urlopen(req, timeout=20) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    t = data["ticket"]
+    print(f"=== TICKET #{t['id']} ({t['status'].upper()}) ===")
+    print(f"Фирма: {t['company_name']} (ЕИК {t['company_uic']}) | Програма: {t.get('accounting_software') or '-'}")
+    print(f"Тема: {t.get('category_label', t['category'])} | Обновен: {t.get('updated_at')}")
+    print("-" * 60)
+    tickets_dir = os.path.join(DIR_INBOX, "_tickets")
+    for m in data.get("messages", []):
+        role_tag = {"accountant": "СЧЕТОВОДИТЕЛ", "assistant": "ПОМОЩНИК", "admin": "ЕКИП"}.get(m["sender_role"], m["sender_role"])
+        print(f"[{m['created_at']}] {role_tag} ({m.get('sender_name') or ''}):")
+        print(f"  {m['content']}")
+        if m.get("has_attachment"):
+            os.makedirs(tickets_dir, exist_ok=True)
+            att_url = f"{server.rstrip('/')}/api/admin/tickets/{ticket_id}/attachments/{m['id']}"
+            att_req = urllib.request.Request(att_url, headers=admin_headers())
+            with urllib.request.urlopen(att_req, timeout=30) as ar:
+                att_bytes = ar.read()
+            out_path = os.path.join(tickets_dir, f"ticket_{ticket_id}_msg_{m['id']}_{m['attachment_name']}")
+            with open(out_path, "wb") as fp:
+                fp.write(att_bytes)
+            print(f"  📎 Скрийншот свален в: {out_path}")
+
+
+def cmd_ticket_reply(server: str, ticket_id: int, message: str, resolve: bool = True):
+    """Изпраща отговор директно в чата на фирмата и маркира тикета като решен."""
+    url = f"{server.rstrip('/')}/api/admin/tickets/{ticket_id}/reply"
+    body = json.dumps({"message": message, "resolve": resolve}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers=admin_headers({"Content-Type": "application/json"}),
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=20) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    print(f"✅ Отговорът по Ticket #{ticket_id} е изпратен (статус: {data.get('status')}).")
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Синхронизация на Изрядно с локалните папки")
-    parser.add_argument("action", choices=["pull", "pull-daily", "push", "status", "close-month"], help="Действие: pull | pull-daily | push | status | close-month")
-    parser.add_argument("period", nargs="?", help="Период YYYY-MM (само за close-month, напр. 2026-11)")
+    parser = argparse.ArgumentParser(description="Синхронизация на СалдоПро с локалните папки")
+    parser.add_argument(
+        "action",
+        choices=["pull", "pull-daily", "push", "status", "close-month", "tickets", "ticket-view", "ticket-reply"],
+        help="Действие",
+    )
+    parser.add_argument("arg1", nargs="?", help="Период YYYY-MM (за close-month) или Ticket ID (за ticket-view/ticket-reply)")
+    parser.add_argument("arg2", nargs="?", help="Текст на отговора (за ticket-reply)")
+    parser.add_argument("--all", action="store_true", help="Показва и решените тикети (за tickets)")
+    parser.add_argument("--keep-open", action="store_true", help="Оставя тикета отворен след отговор (за ticket-reply)")
     parser.add_argument("--server", default=DEFAULT_SERVER, help="Адрес на сървъра")
     args = parser.parse_args()
 
@@ -283,12 +354,24 @@ def main():
     elif args.action == "push":
         cmd_push(args.server)
     elif args.action == "close-month":
-        if not args.period or "-" not in args.period:
+        if not args.arg1 or "-" not in args.arg1:
             print("Моля, посочете период във формат YYYY-MM, напр.: python sync.py close-month 2026-11")
             sys.exit(1)
-        y_str, m_str = args.period.split("-", 1)
+        y_str, m_str = args.arg1.split("-", 1)
         import ledger
         ledger.close_month_all(int(y_str), int(m_str), args.server)
+    elif args.action == "tickets":
+        cmd_tickets(args.server, "all" if args.all else "open")
+    elif args.action == "ticket-view":
+        if not args.arg1 or not args.arg1.isdigit():
+            print("Употреба: python sync.py ticket-view <TICKET_ID>")
+            sys.exit(1)
+        cmd_ticket_view(args.server, int(args.arg1))
+    elif args.action == "ticket-reply":
+        if not args.arg1 or not args.arg1.isdigit() or not args.arg2:
+            print('Употреба: python sync.py ticket-reply <TICKET_ID> "Текст на отговора"')
+            sys.exit(1)
+        cmd_ticket_reply(args.server, int(args.arg1), args.arg2, resolve=not args.keep_open)
 
 if __name__ == "__main__":
     main()
