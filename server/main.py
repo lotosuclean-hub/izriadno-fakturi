@@ -1835,7 +1835,8 @@ def view_document_file(doc_id: int, user: dict = Depends(require_user)):
         return FileResponse(
             actual_path,
             media_type=media_type,
-            filename=display_name
+            filename=display_name,
+            content_disposition_type="inline",
         )
 
     raise HTTPException(status_code=404, detail="Изображението не е намерено на сървъра. Моля, качете фактурата отново.")
