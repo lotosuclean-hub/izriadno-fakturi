@@ -69,7 +69,52 @@ ASSISTANT_SYSTEM_PROMPT = """Ти си „Помощник“ — официал
 """
 
 
-def build_company_assistant_context(conn, company_id: int, user: dict) -> Tuple[dict, str]:
+_BG_SEARCH_STOPWORDS = {
+    "намери", "покажи", "търси", "къде", "каква", "какъв", "колко", "има", "имам", "няма",
+    "фактура", "фактури", "фактурата", "кредитно", "дебитно", "известие", "документ",
+    "фирма", "фирмата", "месец", "месеца", "година", "дата", "сума", "моля", "искам",
+    "премести", "смени", "сметка", "сметката", "грешка", "импорт", "файл", "файла",
+    "от", "на", "за", "при", "под", "над", "през", "след", "преди", "или", "като",
+    "със", "без", "ми", "ти", "ни", "ви", "ги", "го", "я", "се", "си", "да", "не",
+}
+
+
+def _search_company_documents(c, company_id: int, user_message: str, limit: int = 15) -> List[dict]:
+    """Търси в целия архив на фирмата по думи от запитването (доставчик, номер на фактура, дата)."""
+    if not user_message:
+        return []
+    raw_tokens = re.findall(r"[А-Яа-яA-Za-z0-9\-\.]{3,}", user_message.lower())
+    tokens = [t for t in raw_tokens if t not in _BG_SEARCH_STOPWORDS]
+    if not tokens:
+        return []
+
+    # Зареждаме метаданните на документите само за тази фирма (без BLOB file_data -> супер бързо!)
+    c.execute("""
+        SELECT detected_partner, detected_invoice_num, detected_date, detected_amount,
+               accounting_period, doc_category, archived_name, is_archived
+        FROM documents
+        WHERE company_id = ? AND (detected_partner IS NOT NULL OR detected_invoice_num IS NOT NULL)
+        ORDER BY id DESC
+        LIMIT 1500
+    """, (company_id,))
+    all_docs = c.fetchall()
+    scored = []
+    for d in all_docs:
+        haystack = " ".join([
+            str(d["detected_partner"] or ""),
+            str(d["detected_invoice_num"] or ""),
+            str(d["detected_date"] or ""),
+            str(d["archived_name"] or ""),
+            str(d["accounting_period"] or ""),
+        ]).lower()
+        hits = sum(1 for tok in tokens if tok in haystack)
+        if hits > 0:
+            scored.append((hits, dict(d)))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [item[1] for item in scored[:limit]]
+
+
+def build_company_assistant_context(conn, company_id: int, user: dict, user_message: str = "") -> Tuple[dict, str]:
     """Събира безопасен счетоводен контекст за избраната фирма (без PIN-ове и пароли)."""
     c = conn.cursor()
     c.execute("""
@@ -145,10 +190,19 @@ def build_company_assistant_context(conn, company_id: int, user: dict) -> Tuple[
         lines.append("Последни генерирани файлове: " + ", ".join(exp_parts))
     if docs:
         doc_parts = [
-            f"{d['detected_partner']} №{d['detected_invoice_num'] or '-'} / {d['detected_date'] or '-'} / {d['detected_amount'] or 0:.2f} € (период: {d['accounting_period'] or '-'})"
+            f"{d['detected_partner']} №{d['detected_invoice_num'] or '-'} / {d['detected_date'] or '-'} / {d['detected_amount'] or 0:.2f} € (отчетен период: {d['accounting_period'] or '-'})"
             for d in docs
         ]
         lines.append("Последни обработени фактури: " + " | ".join(doc_parts))
+
+    matched_docs = _search_company_documents(c, company_id, user_message, limit=15)
+    if matched_docs:
+        m_parts = [
+            f"{d['detected_partner'] or '-'} №{d['detected_invoice_num'] or '-'} | дата: {d['detected_date'] or '-'} | "
+            f"сума: {(d['detected_amount'] or 0):.2f} € | отчетен ДДС период: {d['accounting_period'] or '-'} | файл: {d['archived_name'] or '-'}"
+            for d in matched_docs
+        ]
+        lines.append("НАМЕРЕНИ СЪВПАДЕНИЯ В ЦЕЛИЯ АРХИВ НА ФИРМАТА ПО ЗАПИТВАНЕТО:\n- " + "\n- ".join(m_parts))
     if suppliers_map:
         sample_rules = []
         for k, v in list(suppliers_map.items())[:15]:
