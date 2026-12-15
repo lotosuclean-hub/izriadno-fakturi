@@ -3142,10 +3142,42 @@ def get_company_control_report(
         file_ym = f"{ef['year']}-{int(ef['month']):02d}"
         ef_loc_id = ef["location_id"]
 
+        def _is_settlement_row(d_type: str, acc_str: str) -> tuple:
+            """Връща (is_settlement, is_cash_settlement) за редове тип 401-509/1, 401-501, 401-503 или РКО/ПКО."""
+            if d_type in ("РКО", "ПКО"):
+                return True, True
+            if "-" in acc_str:
+                d_part, c_part = acc_str.split("-", 1)
+                d_clean = d_part.replace("%", "").strip()
+                c_clean = c_part.replace("%", "").strip()
+                if d_clean.startswith("401") and _re.match(r"^(501|509|503)(?:$|[/;])", c_clean):
+                    return True, bool(_re.match(r"^(501|509)(?:$|[/;])", c_clean))
+            return False, False
+
+        # Pass 1: Събираме всички редове за плащане в брой (РКО/ПКО или 401-509/1, 401-501),
+        # за да НЕ се броят като втора фактура и да маркират основната фактура като 'В брой'.
+        cash_paid_keys = set()
+        for r_i in range(1, sh.nrows):
+            d_t = str(_cell(r_i, "Тип") or "").strip()
+            acc_s = str(_cell(r_i, "Сметки") or "").strip()
+            is_settle, is_cash_settle = _is_settlement_row(d_t, acc_s)
+            if is_settle:
+                if is_cash_settle:
+                    rko_count += 1
+                    p_s = str(_cell(r_i, "Партньор") or "").strip().upper()
+                    dn_s = str(_cell(r_i, "Документ") or "").strip()
+                    if dn_s.endswith(".0"):
+                        dn_s = dn_s[:-2]
+                    dn_norm = dn_s.lstrip("0") or dn_s
+                    if p_s and dn_norm:
+                        cash_paid_keys.add((p_s, dn_norm))
+
+        # Pass 2: Четем само истинските фактури/КИ/ДИ (без редовете за плащане 401-509/1)
         for r_i in range(1, sh.nrows):
             doc_type = str(_cell(r_i, "Тип") or "").strip()
-            if doc_type in ("РКО", "ПКО"):
-                rko_count += 1
+            accounts = str(_cell(r_i, "Сметки") or "").strip()
+            is_settle, _ = _is_settlement_row(doc_type, accounts)
+            if is_settle:
                 continue
             if doc_type not in ("Ф-ра", "КИ", "ДИ"):
                 continue
@@ -3158,16 +3190,16 @@ def get_company_control_report(
             if doc_num.endswith(".0"):
                 doc_num = doc_num[:-2]
             doc_date = _format_xls_date(_cell(r_i, "Дата на документа", "Дата"), wb.datemode)
-            accounts = str(_cell(r_i, "Сметки") or "").strip()
             debit_acc = _extract_primary_debit_account(accounts)
             reason = str(_cell(r_i, "Основание") or "").strip()
             note = str(_cell(r_i, "Забележка") or "").strip()
 
             tot, net, vat = _parse_xls_amount_parts(_cell(r_i, "Сума*"), accounts)
             note_low = note.lower()
+            inv_norm = doc_num.lstrip("0") or doc_num
             has_cash_note = ("в брой" in note_low) and ("не е в брой" not in note_low)
             has_cash_acc = bool(_re.search(r"(?:^|[\-;/%])(501|509)(?:$|[\-;/%])", accounts))
-            is_cash = has_cash_note or has_cash_acc
+            is_cash = ((partner.upper(), inv_norm) in cash_paid_keys) or has_cash_note or has_cash_acc
             payment_label = "В брой" if is_cash else "По банка"
 
             total_sum += tot

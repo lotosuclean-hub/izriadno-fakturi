@@ -253,8 +253,32 @@ def generate_control_report(
     Включва: обобщени суми, разбивка по счетоводни сметки, КИ/ДИ отделно, нови доставчици,
     прехвърлени от предходен месец, ЗОБП контрол в брой + Топ 3, валидация, QR и банково засичане.
     """
-    inv_only = [r for r in invoice_rows if str(r.get("Тип", "")).strip() in ("Ф-ра", "ДИ", "КИ")]
-    rko_only = [r for r in invoice_rows if str(r.get("Тип", "")).strip() in ("РКО", "ПКО")]
+    def _is_settle(r):
+        t = str(r.get("Тип", "")).strip()
+        if t in ("РКО", "ПКО"):
+            return True, True
+        acc = str(r.get("Сметки", "")).strip()
+        if "-" in acc:
+            d_p, c_p = acc.split("-", 1)
+            if d_p.replace("%", "").strip().startswith("401") and re.match(r"^(501|509|503)(?:$|[/;])", c_p.replace("%", "").strip()):
+                return True, bool(re.match(r"^(501|509)(?:$|[/;])", c_p.replace("%", "").strip()))
+        return False, False
+
+    cash_paid_keys = set()
+    rko_only = []
+    inv_only = []
+    for r in invoice_rows:
+        is_s, is_cs = _is_settle(r)
+        if is_s:
+            if is_cs:
+                rko_only.append(r)
+                p_k = str(r.get("Партньор", "")).strip().upper()
+                d_k = str(r.get("Документ", "")).strip().lstrip("0") or str(r.get("Документ", "")).strip()
+                if p_k and d_k:
+                    cash_paid_keys.add((p_k, d_k))
+        elif str(r.get("Тип", "")).strip() in ("Ф-ра", "ДИ", "КИ"):
+            inv_only.append(r)
+
     ki_only = [r for r in inv_only if str(r.get("Тип", "")).strip() == "КИ" or _parse_amount(r.get("Сума*")) < 0]
     di_only = [r for r in inv_only if str(r.get("Тип", "")).strip() == "ДИ"]
 
@@ -306,8 +330,15 @@ def generate_control_report(
         total_vat += vat_v
 
         note_low = str(r.get("Забележка", "")).lower()
+        p_norm_k = str(r.get("Партньор", "")).strip().upper()
+        d_norm_k = str(r.get("Документ", "")).strip().lstrip("0") or str(r.get("Документ", "")).strip()
         has_cash_acc = bool(re.search(r"(?:^|[\-;/%])(501|509)(?:$|[\-;/%])", raw_acc))
-        is_cash = (r.get("_payment") == "cash" or ("в брой" in note_low and "не е в брой" not in note_low) or has_cash_acc)
+        is_cash = (
+            (p_norm_k, d_norm_k) in cash_paid_keys
+            or r.get("_payment") == "cash"
+            or ("в брой" in note_low and "не е в брой" not in note_low)
+            or has_cash_acc
+        )
         if is_cash:
             cash_sum += s
         else:
